@@ -27,14 +27,26 @@ jobs:
           channel: stable
           cache: true
 
+      - name: Check source files
+        run: |
+          test -f main.dart
+          test -f nsa_proxy_launcher_icon.png
+
       - name: Create Flutter project
         run: flutter create --org com.nsaproxy --project-name nsaproxy app
+
+      - name: Install Supabase
+        working-directory: app
+        run: flutter pub add supabase_flutter
 
       - name: Install icon generator
         working-directory: app
         run: flutter pub add --dev flutter_launcher_icons
 
-      - name: Configure app icon
+      - name: Copy app source
+        run: cp main.dart app/lib/main.dart
+
+      - name: Configure launcher icon
         working-directory: app
         run: |
           cat >> pubspec.yaml <<'EOF'
@@ -47,7 +59,7 @@ jobs:
             adaptive_icon_foreground: ../nsa_proxy_launcher_icon.png
           EOF
 
-      - name: Generate app icon
+      - name: Generate launcher icon
         working-directory: app
         run: dart run flutter_launcher_icons
 
@@ -56,7 +68,7 @@ jobs:
         run: |
           sed -i 's/android:label="nsaproxy"/android:label="NSA PROXY"/' android/app/src/main/AndroidManifest.xml
 
-      - name: Build Android APK
+      - name: Build APK
         working-directory: app
         run: flutter build apk --release
 
