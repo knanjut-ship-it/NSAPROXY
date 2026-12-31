@@ -663,7 +663,7 @@ class _HomePageState extends State<HomePage> {
           Text(connected ? 'Tunnel WireGuard sedang berjalan.' : 'Pilih profil WireGuard untuk memulai.', style: const TextStyle(color: Colors.white70)),
           const SizedBox(height: 16),
           SizedBox(width: double.infinity, child: FilledButton.icon(
-            onPressed: () => setState(() => page = 3), icon: const Icon(Icons.bolt), label: const Text('BUKA KONEKSI'),
+            onPressed: busy ? null : connectToggle, icon: Icon(connected ? Icons.power_settings_new : Icons.bolt), label: Text(busy ? 'MENGHUBUNGKAN...' : connected ? 'PUTUSKAN KONEKSI' : 'HUBUNGKAN SEKARANG'),
             style: FilledButton.styleFrom(backgroundColor: blue, minimumSize: const Size.fromHeight(48)),
           )),
         ]),
