@@ -67,6 +67,34 @@ jobs:
         working-directory: app
         run: dart run flutter_launcher_icons:main
 
+      - name: Add Android internet permission
+        working-directory: app
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          s = p.read_text()
+
+          permissions = [
+              '    <uses-permission android:name="android.permission.INTERNET"/>',
+              '    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>'
+          ]
+
+          for permission in permissions:
+              name = re.search(r'android:name="([^"]+)"', permission).group(1)
+              if name not in s:
+                  s = re.sub(
+                      r'(?m)^(\s*)<application\b',
+                      lambda m: m.group(1) + permission + '\n' + m.group(0),
+                      s,
+                      count=1
+                  )
+
+          p.write_text(s)
+          PY
+
       - name: Set app name
         working-directory: app
         run: |
