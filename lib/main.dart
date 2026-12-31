@@ -385,6 +385,7 @@ class _HomePageState extends State<HomePage> {
   final endpoint = TextEditingController();
   final allowed = TextEditingController(text: '0.0.0.0/0, ::/0');
   int page = 0;
+  bool pageForward = true;
   bool connected = false, busy = false, ipBusy = false, loading = true, trialBusy = false;
   Map<String, dynamic>? ipResult, subscription;
   String? ipError, loadError;
@@ -742,10 +743,40 @@ class _HomePageState extends State<HomePage> {
   Widget build(BuildContext context) {
     final pages = [home(), ipPage(), serverPage(), connectPage(), toolsPage(), accountPage()];
     return Scaffold(
-      body: SafeArea(child: IndexedStack(index: page, children: pages)),
+      body: SafeArea(
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 380),
+          reverseDuration: const Duration(milliseconds: 300),
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeInCubic,
+          transitionBuilder: (child, animation) {
+            final slide = Tween<Offset>(
+              begin: Offset(pageForward ? .10 : -.10, .015),
+              end: Offset.zero,
+            ).animate(animation);
+            return FadeTransition(
+              opacity: animation,
+              child: SlideTransition(
+                position: slide,
+                child: ScaleTransition(
+                  scale: Tween<double>(begin: .985, end: 1).animate(animation),
+                  child: child,
+                ),
+              ),
+            );
+          },
+          child: KeyedSubtree(
+            key: ValueKey<int>(page),
+            child: pages[page],
+          ),
+        ),
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: page,
-        onDestinationSelected: (i) => setState(() => page = i),
+        onDestinationSelected: (i) => setState(() {
+          pageForward = i >= page;
+          page = i;
+        }),
         destinations: const [
           NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
           NavigationDestination(icon: Icon(Icons.radar), label: 'IP Hunt'),
