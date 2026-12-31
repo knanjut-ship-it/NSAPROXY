@@ -61,7 +61,7 @@ jobs:
 
       - name: Generate launcher icon
         working-directory: app
-        run: dart run flutter_launcher_icons
+        run: flutter pub run flutter_launcher_icons
 
       - name: Set app name
         working-directory: app
