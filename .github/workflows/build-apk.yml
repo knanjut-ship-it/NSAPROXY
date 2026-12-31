@@ -1,3 +1,4 @@
+
 name: Build NSA PROXY APK
 
 on:
@@ -28,6 +29,32 @@ jobs:
 
       - name: Create Flutter project
         run: flutter create --org com.nsaproxy --project-name nsaproxy app
+
+      - name: Install icon generator
+        working-directory: app
+        run: flutter pub add --dev flutter_launcher_icons
+
+      - name: Configure app icon
+        working-directory: app
+        run: |
+          cat >> pubspec.yaml <<'EOF'
+
+          flutter_launcher_icons:
+            android: true
+            ios: false
+            image_path: ../nsa_proxy_launcher_icon.png
+            adaptive_icon_background: "#030712"
+            adaptive_icon_foreground: ../nsa_proxy_launcher_icon.png
+          EOF
+
+      - name: Generate app icon
+        working-directory: app
+        run: dart run flutter_launcher_icons
+
+      - name: Set app name
+        working-directory: app
+        run: |
+          sed -i 's/android:label="nsaproxy"/android:label="NSA PROXY"/' android/app/src/main/AndroidManifest.xml
 
       - name: Build Android APK
         working-directory: app
