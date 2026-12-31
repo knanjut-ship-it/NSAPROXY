@@ -443,24 +443,107 @@ class _HomePageState extends State<HomePage> {
       setState(() { ipError = 'Masukkan alamat IPv4 atau IPv6 yang valid.'; ipResult = null; });
       return;
     }
+
     setState(() { ipBusy = true; ipError = null; ipResult = null; });
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
-    try {
-      final uri = own ? Uri.https('ipapi.co', '/json/') : Uri.https('ipapi.co', '/' + target + '/json/');
-      final req = await client.getUrl(uri);
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+
+    Future<Map<String, dynamic>> request(Uri uri, String provider) async {
+      final req = await client.getUrl(uri).timeout(const Duration(seconds: 12));
       req.headers.set(HttpHeaders.acceptHeader, 'application/json');
-      final res = await req.close().timeout(const Duration(seconds: 18));
-      final data = jsonDecode(await res.transform(utf8.decoder).join());
-      if (res.statusCode != 200 || data is! Map<String, dynamic> || data['error'] == true) throw Exception('Layanan IP tidak tersedia.');
+      req.headers.set(HttpHeaders.userAgentHeader, 'NSA-PROXY/1.0');
+      final res = await req.close().timeout(const Duration(seconds: 15));
+      final body = await res.transform(utf8.decoder).join();
+      if (res.statusCode != HttpStatus.ok) {
+        throw HttpException('$provider HTTP ${res.statusCode}');
+      }
+      final decoded = jsonDecode(body);
+      if (decoded is! Map) throw const FormatException('Format respons IP tidak valid');
+      final data = Map<String, dynamic>.from(decoded);
+
+      if (provider == 'ipwho.is') {
+        if (data['success'] == false || data['ip'] == null) {
+          throw Exception(data['message']?.toString() ?? 'Data IP tidak ditemukan');
+        }
+        final connection = data['connection'] is Map
+            ? Map<String, dynamic>.from(data['connection'])
+            : <String, dynamic>{};
+        final location = data['timezone'] is Map
+            ? Map<String, dynamic>.from(data['timezone'])
+            : <String, dynamic>{};
+        return {
+          'ip': data['ip'],
+          'city': data['city'],
+          'region': data['region'],
+          'country_name': data['country'],
+          'postal': data['postal'],
+          'org': connection['isp'] ?? connection['org'],
+          'asn': connection['asn'],
+          'network': connection['domain'],
+          'currency': (data['currency'] is Map) ? data['currency']['code'] : null,
+          'latitude': data['latitude'],
+          'longitude': data['longitude'],
+          'timezone': location['id'],
+        };
+      }
+
+      if (data['error'] == true || data['ip'] == null) {
+        throw Exception(data['reason']?.toString() ?? 'Data IP tidak ditemukan');
+      }
+      return {
+        'ip': data['ip'],
+        'city': data['city'],
+        'region': data['region'],
+        'country_name': data['country_name'],
+        'postal': data['postal'],
+        'org': data['org'],
+        'asn': data['asn'],
+        'network': data['network'],
+        'currency': data['currency'],
+        'latitude': data['latitude'],
+        'longitude': data['longitude'],
+        'timezone': data['timezone'],
+      };
+    }
+
+    try {
+      final encodedTarget = Uri.encodeComponent(target);
+      final endpoints = own
+          ? <MapEntry<Uri, String>>[
+              MapEntry(Uri.https('ipwho.is', '/'), 'ipwho.is'),
+              MapEntry(Uri.https('ipapi.co', '/json/'), 'ipapi.co'),
+            ]
+          : <MapEntry<Uri, String>>[
+              MapEntry(Uri.https('ipwho.is', '/$encodedTarget'), 'ipwho.is'),
+              MapEntry(Uri.https('ipapi.co', '/$encodedTarget/json/'), 'ipapi.co'),
+            ];
+
+      Map<String, dynamic>? result;
+      final errors = <String>[];
+      for (final endpoint in endpoints) {
+        try {
+          result = await request(endpoint.key, endpoint.value);
+          break;
+        } catch (e) {
+          errors.add('${endpoint.value}: ${e.toString()}');
+        }
+      }
+      if (result == null) {
+        throw Exception('Semua layanan IP gagal. Periksa koneksi internet lalu coba lagi.');
+      }
+
       if (mounted) setState(() {
-        ipResult = data;
-        ip.text = data['ip']?.toString() ?? target;
-        history.removeWhere((x) => x['ip'] == data['ip']);
-        history.insert(0, Map<String, dynamic>.from(data));
+        ipResult = result;
+        ip.text = result!['ip']?.toString() ?? target;
+        history.removeWhere((x) => x['ip'] == result!['ip']);
+        history.insert(0, Map<String, dynamic>.from(result!));
         if (history.length > 20) history.removeLast();
       });
-    } catch (e) { if (mounted) setState(() => ipError = 'Pencarian gagal: ' + e.toString()); }
-    finally { client.close(force: true); if (mounted) setState(() => ipBusy = false); }
+    } catch (e) {
+      if (mounted) setState(() => ipError = 'Pencarian gagal: ${e.toString().replaceFirst('Exception: ', '')}');
+    } finally {
+      client.close(force: true);
+      if (mounted) setState(() => ipBusy = false);
+    }
   }
 
   Future<void> loadData() async {
