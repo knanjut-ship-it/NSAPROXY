@@ -380,6 +380,13 @@ class _HomePageState extends State<HomePage> {
 
   final wireguardConfig = TextEditingController();
   final ipController = TextEditingController();
+  final wgPrivateKey = TextEditingController();
+  final wgAddress = TextEditingController(text: '10.0.0.2/32');
+  final wgDns = TextEditingController(text: '1.1.1.1');
+  final wgPublicKey = TextEditingController();
+  final wgEndpoint = TextEditingController();
+  final wgAllowedIps = TextEditingController(text: '0.0.0.0/0, ::/0');
+  final List<Map<String, dynamic>> ipHistory = [];
 
   bool ipBusy = false;
   Map<String, dynamic>? ipResult;
@@ -410,6 +417,12 @@ class _HomePageState extends State<HomePage> {
   void dispose() {
     wireguardConfig.dispose();
     ipController.dispose();
+    wgPrivateKey.dispose();
+    wgAddress.dispose();
+    wgDns.dispose();
+    wgPublicKey.dispose();
+    wgEndpoint.dispose();
+    wgAllowedIps.dispose();
     super.dispose();
   }
 
@@ -551,7 +564,12 @@ class _HomePageState extends State<HomePage> {
       }
 
       if (mounted) {
-        setState(() => ipResult = decoded);
+        setState(() {
+          ipResult = decoded;
+          ipHistory.removeWhere((item) => item['ip'] == decoded['ip']);
+          ipHistory.insert(0, Map<String, dynamic>.from(decoded));
+          if (ipHistory.length > 30) ipHistory.removeLast();
+        });
       }
     } catch (e) {
       if (mounted) {
@@ -593,6 +611,87 @@ class _HomePageState extends State<HomePage> {
       ),
     );
   }
+
+  Future<void> huntPublicIp() async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    setState(() { ipBusy = true; ipError = null; ipResult = null; });
+    try {
+      final request = await client.getUrl(Uri.https('ipapi.co', '/json/'));
+      final response = await request.close().timeout(const Duration(seconds: 20));
+      final decoded = jsonDecode(await response.transform(utf8.decoder).join());
+      if (response.statusCode != 200 || decoded is! Map<String, dynamic> || decoded['error'] == true) throw Exception('Layanan IP tidak merespons.');
+      if (mounted) setState(() {
+        ipResult = decoded;
+        ipHistory.removeWhere((item) => item['ip'] == decoded['ip']);
+        ipHistory.insert(0, Map<String, dynamic>.from(decoded));
+        if (ipHistory.length > 30) ipHistory.removeLast();
+      });
+    } catch (e) {
+      if (mounted) setState(() => ipError = 'IP Hunt gagal: $e');
+    } finally {
+      client.close(force: true);
+      if (mounted) setState(() => ipBusy = false);
+    }
+  }
+
+  Widget ipHuntContent() => ListView(padding: const EdgeInsets.all(18), children: [
+    const Text('IP HUNT', style: TextStyle(fontSize: 25, fontWeight: FontWeight.w900)),
+    const SizedBox(height: 8),
+    const Text('Deteksi IP publik yang terlihat dari internet, lokasi perkiraan, dan ISP.', style: TextStyle(color: Colors.white60)),
+    const SizedBox(height: 16),
+    FilledButton.icon(onPressed: ipBusy ? null : huntPublicIp, icon: const Icon(Icons.radar), label: Text(ipBusy ? 'MENDETEKSI...' : 'HUNT IP SAYA'), style: FilledButton.styleFrom(backgroundColor: blue, minimumSize: const Size.fromHeight(50))),
+    if (ipError != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(ipError!, style: const TextStyle(color: Colors.orangeAccent))),
+    if (ipResult != null) Card(color: panel, child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('IP TERDETEKSI', style: TextStyle(color: cyan, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 8),
+      SelectableText(ipResult!['ip']?.toString() ?? '-', style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w900)),
+      ipInfoRow('Kota', ipResult!['city']),
+      ipInfoRow('Negara', ipResult!['country_name']),
+      ipInfoRow('Provider', ipResult!['org']),
+      ipInfoRow('ASN', ipResult!['asn']),
+      ipInfoRow('Koordinat', '${ipResult!['latitude'] ?? '-'}, ${ipResult!['longitude'] ?? '-'}'),
+    ]))),
+    const SizedBox(height: 18),
+    const Text('RIWAYAT PENCARIAN', style: TextStyle(fontWeight: FontWeight.w900)),
+    if (ipHistory.isEmpty) const Padding(padding: EdgeInsets.all(14), child: Text('Belum ada riwayat.', style: TextStyle(color: Colors.white54))),
+    ...ipHistory.map((item) => Card(color: panel, child: ListTile(
+      leading: const Icon(Icons.public, color: cyan),
+      title: Text(item['ip']?.toString() ?? '-'),
+      subtitle: Text('${item['city'] ?? '-'}, ${item['country_name'] ?? '-'}'),
+      onTap: () { ipController.text = item['ip']?.toString() ?? ''; setState(() => tab = 2); lookupIp(); },
+    ))),
+    const Text('IP Hunt ini mendeteksi IP publik dan bukan pencari server proxy aktif. Riwayat tersimpan selama aplikasi terbuka.', style: TextStyle(color: Colors.white38, fontSize: 11)),
+  ]);
+
+  void buildWireGuardConfig() {
+    final pk = wgPrivateKey.text.trim(), addr = wgAddress.text.trim(), pub = wgPublicKey.text.trim(), endpoint = wgEndpoint.text.trim();
+    if (pk.isEmpty || addr.isEmpty || pub.isEmpty || endpoint.isEmpty) { message('PrivateKey, Address, PublicKey, dan Endpoint wajib diisi.'); return; }
+    wireguardConfig.text = '[Interface]\nPrivateKey = $pk\nAddress = $addr\nDNS = ${wgDns.text.trim()}\n\n[Peer]\nPublicKey = $pub\nEndpoint = $endpoint\nAllowedIPs = ${wgAllowedIps.text.trim()}\nPersistentKeepalive = 25';
+    message('Konfigurasi disusun. Periksa di menu Connect sebelum digunakan.');
+    setState(() => tab = 4);
+  }
+
+  Widget racikContent() => ListView(padding: const EdgeInsets.all(18), children: [
+    const Text('RACIK BEBAS', style: TextStyle(fontSize: 25, fontWeight: FontWeight.w900)),
+    const SizedBox(height: 8),
+    const Text('Susun profil WireGuard dari detail server yang kamu miliki.', style: TextStyle(color: Colors.white60)),
+    const SizedBox(height: 18),
+    _racikField('Private Key perangkat', wgPrivateKey),
+    _racikField('Address', wgAddress),
+    _racikField('DNS', wgDns),
+    const Divider(height: 28),
+    _racikField('Public Key server', wgPublicKey),
+    _racikField('Endpoint server (host:port)', wgEndpoint),
+    _racikField('Allowed IPs', wgAllowedIps),
+    const SizedBox(height: 12),
+    FilledButton.icon(onPressed: buildWireGuardConfig, icon: const Icon(Icons.tune), label: const Text('RACIK KONFIGURASI'), style: FilledButton.styleFrom(backgroundColor: blue, minimumSize: const Size.fromHeight(50))),
+    const Text('Fitur ini menyusun konfigurasi dari data yang kamu masukkan. Tidak membuat server, key, atau endpoint otomatis.', style: TextStyle(color: Colors.white38, fontSize: 11)),
+  ]);
+
+  Widget _racikField(String label, TextEditingController controller) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: TextField(controller: controller, autocorrect: false, enableSuggestions: false, decoration: InputDecoration(labelText: label)),
+  );
 
   Widget ipLookupContent() {
     final data = ipResult;
@@ -971,12 +1070,7 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
-    final pages = [
-      dashboardContent(),
-      ipLookupContent(),
-      connectContent(),
-      accountContent(),
-    ];
+    final pages = [dashboardContent(), ipHuntContent(), ipLookupContent(), racikContent(), connectContent(), accountContent()];
 
     return Scaffold(
       body: SafeArea(
@@ -991,25 +1085,12 @@ class _HomePageState extends State<HomePage> {
           setState(() => tab = index);
         },
         destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home),
-            label: 'Beranda',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.travel_explore),
-            label: 'IP Lookup',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.vpn_lock_outlined),
-            selectedIcon: Icon(Icons.vpn_lock),
-            label: 'Connect',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.person_outline),
-            selectedIcon: Icon(Icons.person),
-            label: 'Akun',
-          ),
+          NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Beranda'),
+          NavigationDestination(icon: Icon(Icons.radar), label: 'IP Hunt'),
+          NavigationDestination(icon: Icon(Icons.travel_explore), label: 'IP Lookup'),
+          NavigationDestination(icon: Icon(Icons.tune), label: 'Racik'),
+          NavigationDestination(icon: Icon(Icons.vpn_lock_outlined), selectedIcon: Icon(Icons.vpn_lock), label: 'Connect'),
+          NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Akun'),
         ],
       ),
     );
