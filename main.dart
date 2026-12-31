@@ -11,10 +11,11 @@ const supabaseAnonKey =
 
 final supabase = Supabase.instance.client;
 
-const bg = Color(0xFF050914);
-const panel = Color(0xFF101A2B);
-const blue = Color(0xFF168BFF);
-const cyan = Color(0xFF00D5FF);
+const bg = Color(0xFF050814);
+const panel = Color(0xFF0B1324);
+const blue = Color(0xFF315CFF);
+const cyan = Color(0xFF00C9F2);
+const purple = Color(0xFF743BEE);
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -43,6 +44,19 @@ class NsaProxyApp extends StatelessWidget {
           brightness: Brightness.dark,
         ),
         useMaterial3: true,
+        navigationBarTheme: NavigationBarThemeData(
+          backgroundColor: const Color(0xFF0A1222),
+          indicatorColor: purple,
+          height: 68,
+          labelTextStyle: WidgetStateProperty.resolveWith((states) => TextStyle(
+            color: states.contains(WidgetState.selected) ? Colors.white : Colors.white54,
+            fontSize: 10,
+            fontWeight: states.contains(WidgetState.selected) ? FontWeight.w800 : FontWeight.w500,
+          )),
+          iconTheme: WidgetStateProperty.resolveWith((states) => IconThemeData(
+            color: states.contains(WidgetState.selected) ? Colors.white : Colors.white54,
+          )),
+        ),
         inputDecorationTheme: InputDecorationTheme(
           filled: true,
           fillColor: panel,
@@ -592,7 +606,7 @@ class _HomePageState extends State<HomePage> {
 
   Widget card(Widget child) => Container(
     padding: const EdgeInsets.all(16),
-    decoration: BoxDecoration(color: panel, borderRadius: BorderRadius.circular(19), border: Border.all(color: const Color(0xFF243650))),
+    decoration: BoxDecoration(color: panel, borderRadius: BorderRadius.circular(17), border: Border.all(color: const Color(0xFF1B2A45))),
     child: child,
   );
 
@@ -647,8 +661,9 @@ class _HomePageState extends State<HomePage> {
       Container(
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
-          gradient: const LinearGradient(colors: [Color(0xFF123B70), Color(0xFF101A2B)], begin: Alignment.topLeft, end: Alignment.bottomRight),
-          borderRadius: BorderRadius.circular(23), border: Border.all(color: blue.withValues(alpha: .45)),
+          gradient: const LinearGradient(colors: [Color(0xFF4936B8), Color(0xFF241C65), Color(0xFF101A38)], begin: Alignment.topLeft, end: Alignment.bottomRight),
+          borderRadius: BorderRadius.circular(22), border: Border.all(color: const Color(0xFF6657D8).withValues(alpha: .65)),
+          boxShadow: [BoxShadow(color: purple.withValues(alpha: .18), blurRadius: 22, offset: const Offset(0, 8))],
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
@@ -664,7 +679,7 @@ class _HomePageState extends State<HomePage> {
           const SizedBox(height: 16),
           SizedBox(width: double.infinity, child: FilledButton.icon(
             onPressed: busy ? null : connectToggle, icon: Icon(connected ? Icons.power_settings_new : Icons.bolt), label: Text(busy ? 'MENGHUBUNGKAN...' : connected ? 'PUTUSKAN KONEKSI' : 'HUBUNGKAN SEKARANG'),
-            style: FilledButton.styleFrom(backgroundColor: blue, minimumSize: const Size.fromHeight(48)),
+            style: FilledButton.styleFrom(backgroundColor: purple, minimumSize: const Size.fromHeight(48), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
           )),
         ]),
       ),
@@ -859,7 +874,11 @@ class _HomePageState extends State<HomePage> {
           ),
         ),
       ),
-      bottomNavigationBar: NavigationBar(
+      bottomNavigationBar: Padding(
+        padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(20),
+          child: NavigationBar(
         selectedIndex: page,
         onDestinationSelected: (i) => setState(() {
           pageForward = i >= page;
@@ -873,6 +892,8 @@ class _HomePageState extends State<HomePage> {
           NavigationDestination(icon: Icon(Icons.tune), label: 'Racik'),
           NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Akun'),
         ],
+          ),
+        ),
       ),
     );
   }
