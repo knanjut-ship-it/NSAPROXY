@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -341,6 +344,10 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   int tab = 0;
   String protocol = 'SSH';
+  final TextEditingController ipController = TextEditingController();
+  bool ipBusy = false;
+  Map<String, dynamic>? ipResult;
+  String? ipError;
   bool loading = true;
   bool trialBusy = false;
   Map<String, dynamic>? subscription;
@@ -353,6 +360,68 @@ class _HomePageState extends State<HomePage> {
   void initState() {
     super.initState();
     loadData();
+  }
+
+  @override
+  void dispose() {
+    ipController.dispose();
+    super.dispose();
+  }
+
+  Future<void> searchIp() async {
+    final address = ipController.text.trim();
+    if (address.isEmpty) {
+      message('Masukkan alamat IP terlebih dahulu.');
+      return;
+    }
+    final parsed = InternetAddress.tryParse(address);
+    if (parsed == null) {
+      setState(() {
+        ipResult = null;
+        ipError = 'Format IP tidak valid. Masukkan IPv4 atau IPv6.';
+      });
+      return;
+    }
+
+    setState(() {
+      ipBusy = true;
+      ipError = null;
+      ipResult = null;
+    });
+
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    try {
+      final uri = Uri.https('ipapi.co', '/${parsed.address}/json/');
+      final request = await client.getUrl(uri).timeout(const Duration(seconds: 15));
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      request.headers.set(HttpHeaders.userAgentHeader, 'NSA-PROXY-Android');
+      final response = await request.close().timeout(const Duration(seconds: 20));
+      final body = await response.transform(utf8.decoder).join();
+
+      if (response.statusCode != HttpStatus.ok) {
+        throw Exception('Layanan IP Lookup merespons HTTP ${response.statusCode}. Coba lagi nanti.');
+      }
+
+      final decoded = jsonDecode(body);
+      if (decoded is! Map<String, dynamic>) {
+        throw Exception('Respons dari layanan IP Lookup tidak dikenali.');
+      }
+      if (decoded['error'] == true) {
+        throw Exception('${decoded['reason'] ?? decoded['message'] ?? 'IP tidak dapat dicari.'}');
+      }
+
+      if (!mounted) return;
+      setState(() => ipResult = decoded);
+    } on SocketException {
+      if (mounted) setState(() => ipError = 'Tidak dapat terhubung. Periksa internet atau DNS, lalu coba lagi.');
+    } on FormatException {
+      if (mounted) setState(() => ipError = 'Respons layanan tidak valid. Coba lagi nanti.');
+    } catch (e) {
+      if (mounted) setState(() => ipError = e.toString().replaceFirst('Exception: ', ''));
+    } finally {
+      client.close(force: true);
+      if (mounted) setState(() => ipBusy = false);
+    }
   }
 
   Future<void> loadData() async {
@@ -425,6 +494,125 @@ class _HomePageState extends State<HomePage> {
       return 'AKTIF';
     }
     return status.isEmpty ? 'TIDAK AKTIF' : status;
+  }
+
+  Widget ipLookupCard() {
+    const fields = <List<String>>[
+      ['city', 'Kota'],
+      ['region', 'Provinsi / Region'],
+      ['country_name', 'Negara'],
+      ['country_code', 'Kode negara'],
+      ['postal', 'Kode pos'],
+      ['continent_code', 'Benua'],
+      ['asn', 'ASN'],
+      ['org', 'Provider / Organisasi'],
+      ['timezone', 'Zona waktu'],
+      ['utc_offset', 'UTC Offset'],
+      ['latitude', 'Latitude'],
+      ['longitude', 'Longitude'],
+      ['country_calling_code', 'Kode telepon'],
+      ['currency', 'Mata uang'],
+      ['currency_name', 'Nama mata uang'],
+      ['languages', 'Bahasa'],
+    ];
+
+    String valueOf(String key) {
+      final value = ipResult?[key];
+      if (value == null || value.toString().trim().isEmpty) return '-';
+      return value.toString();
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: panel,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFF263B58)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SectionTitle('IP ADDRESS LOOKUP'),
+          const SizedBox(height: 8),
+          const Text(
+            'Cari informasi lokasi dan jaringan dari alamat IPv4 atau IPv6.',
+            style: TextStyle(color: Colors.white60, fontSize: 12),
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: ipController,
+            keyboardType: TextInputType.url,
+            autocorrect: false,
+            decoration: const InputDecoration(
+              hintText: 'Contoh: 49.125.47.56',
+              prefixIcon: Icon(Icons.travel_explore),
+            ),
+            onSubmitted: (_) => ipBusy ? null : searchIp(),
+          ),
+          const SizedBox(height: 10),
+          FilledButton.icon(
+            onPressed: ipBusy ? null : searchIp,
+            icon: ipBusy
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.search),
+            label: Text(ipBusy ? 'MENCARI IP...' : 'CARI IP'),
+            style: FilledButton.styleFrom(
+              backgroundColor: blue,
+              minimumSize: const Size.fromHeight(48),
+            ),
+          ),
+          if (ipError != null) ...[
+            const SizedBox(height: 12),
+            Text(
+              ipError!,
+              style: const TextStyle(color: Colors.orangeAccent, fontSize: 12),
+            ),
+          ],
+          if (ipResult != null) ...[
+            const SizedBox(height: 18),
+            const Divider(color: Color(0xFF263B58)),
+            const Text(
+              'HASIL PENCARIAN',
+              style: TextStyle(color: cyan, fontWeight: FontWeight.w900, letterSpacing: 1),
+            ),
+            const SizedBox(height: 8),
+            SelectableText(
+              valueOf('ip'),
+              style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w900, color: cyan),
+            ),
+            const SizedBox(height: 10),
+            ...fields.map((field) => Padding(
+              padding: const EdgeInsets.symmetric(vertical: 7),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 125,
+                    child: Text(field[1], style: const TextStyle(color: Colors.white54, fontSize: 12)),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: SelectableText(
+                      valueOf(field[0]),
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ],
+              ),
+            )),
+            const SizedBox(height: 8),
+            const Text(
+              'Catatan: lokasi IP merupakan perkiraan dan tidak menunjukkan alamat rumah secara tepat.',
+              style: TextStyle(color: Colors.white38, fontSize: 11),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 
   Widget homeContent() {
@@ -526,7 +714,9 @@ class _HomePageState extends State<HomePage> {
               );
             }).toList(),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 18),
+          ipLookupCard(),
+          const SizedBox(height: 18),
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
