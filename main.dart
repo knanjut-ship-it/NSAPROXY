@@ -108,7 +108,6 @@ class _AuthPageState extends State<AuthPage> {
 
   void message(String text) {
     if (!mounted) return;
-
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(text),
@@ -161,9 +160,7 @@ class _AuthPageState extends State<AuthPage> {
     } catch (e) {
       message('Terjadi kesalahan: $e');
     } finally {
-      if (mounted) {
-        setState(() => busy = false);
-      }
+      if (mounted) setState(() => busy = false);
     }
   }
 
@@ -293,9 +290,7 @@ class _AuthPageState extends State<AuthPage> {
                     onPressed: busy
                         ? null
                         : () {
-                            setState(() {
-                              isRegister = !isRegister;
-                            });
+                            setState(() => isRegister = !isRegister);
                           },
                     child: Text(
                       isRegister
@@ -332,6 +327,369 @@ class BrandMark extends StatelessWidget {
       children: [
         Container(
           height: 92,
+          width: 92,
+          decoration: BoxDecoration(
+            color: panel,
+            borderRadius: BorderRadius.circular(26),
+            border: Border.all(color: blue.withValues(alpha: .7)),
+            boxShadow: [
+              BoxShadow(
+                color: blue.withValues(alpha: .22),
+                blurRadius: 28,
+                spreadRadius: 2,
+              ),
+            ],
+          ),
+          child: const Icon(
+            Icons.shield_moon_outlined,
+            size: 48,
+            color: cyan,
+          ),
+        ),
+        const SizedBox(height: 16),
+        const Text(
+          'NSA PROXY',
+          style: TextStyle(
+            fontSize: 27,
+            fontWeight: FontWeight.w900,
+            letterSpacing: 3,
+          ),
+        ),
+        const Text(
+          'FAST • PRIVATE • SECURE',
+          style: TextStyle(
+            color: cyan,
+            fontSize: 10,
+            letterSpacing: 2,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class HomePage extends StatefulWidget {
+  const HomePage({super.key});
+
+  @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> {
+  static const tunnel = WireGuardTunnel();
+
+  final wireguardConfig = TextEditingController();
+  final ipController = TextEditingController();
+
+  bool ipBusy = false;
+  Map<String, dynamic>? ipResult;
+  String? ipError;
+
+  int tab = 0;
+
+  bool tunnelBusy = false;
+  bool tunnelOn = false;
+
+  bool loading = true;
+  bool trialBusy = false;
+  bool isAdmin = false;
+
+  Map<String, dynamic>? subscription;
+  List<Map<String, dynamic>> plans = [];
+  String? loadError;
+
+  User get user => supabase.auth.currentUser!;
+
+  @override
+  void initState() {
+    super.initState();
+    loadData();
+    refreshTunnelState();
+  }
+
+  @override
+  void dispose() {
+    wireguardConfig.dispose();
+    ipController.dispose();
+    super.dispose();
+  }
+
+  void message(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(text),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  Future<void> refreshTunnelState() async {
+    try {
+      final state = await tunnel.state();
+      if (mounted) {
+        setState(() => tunnelOn = state == WireGuardState.up);
+      }
+    } catch (_) {
+      if (mounted) setState(() => tunnelOn = false);
+    }
+  }
+
+  Future<void> toggleTunnel() async {
+    if (tunnelBusy) return;
+
+    setState(() => tunnelBusy = true);
+
+    try {
+      if (tunnelOn) {
+        await tunnel.stop();
+        if (mounted) setState(() => tunnelOn = false);
+        message('VPN berhasil diputus.');
+      } else {
+        final raw = wireguardConfig.text.trim();
+
+        if (raw.isEmpty) {
+          message('Masukkan konfigurasi WireGuard (.conf) terlebih dahulu.');
+          return;
+        }
+
+        final config = WireGuardConfig.parse(raw);
+        final permitted = await tunnel.prepare();
+
+        if (!permitted) {
+          message('Izin VPN Android belum diberikan.');
+          return;
+        }
+
+        await tunnel.start(config);
+        final state = await tunnel.state();
+
+        if (mounted) {
+          setState(() => tunnelOn = state == WireGuardState.up);
+        }
+
+        message(
+          tunnelOn
+              ? 'VPN NSA PROXY tersambung!'
+              : 'VPN belum berhasil tersambung.',
+        );
+      }
+    } on WireGuardException catch (e) {
+      message('WireGuard ${e.code}: ${e.message}');
+    } catch (e) {
+      message('Koneksi gagal: $e');
+    } finally {
+      if (mounted) setState(() => tunnelBusy = false);
+    }
+  }
+
+  Future<void> lookupIp() async {
+    final ip = ipController.text.trim();
+
+    if (InternetAddress.tryParse(ip) == null) {
+      setState(() {
+        ipError = 'Masukkan alamat IPv4 atau IPv6 yang valid.';
+        ipResult = null;
+      });
+      return;
+    }
+
+    setState(() {
+      ipBusy = true;
+      ipError = null;
+      ipResult = null;
+    });
+
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 15);
+
+    try {
+      final request = await client.getUrl(
+        Uri.https('ipapi.co', '/$ip/json/'),
+      );
+
+      request.headers.set(
+        HttpHeaders.acceptHeader,
+        'application/json',
+      );
+
+      final response = await request.close().timeout(
+        const Duration(seconds: 20),
+      );
+
+      final body = await response.transform(utf8.decoder).join();
+      final decoded = jsonDecode(body);
+
+      if (decoded is! Map<String, dynamic>) {
+        throw const FormatException('Respons server tidak dikenali.');
+      }
+
+      if (response.statusCode != 200 || decoded['error'] == true) {
+        throw Exception(
+          decoded['reason'] ??
+              decoded['message'] ??
+              'API gagal (${response.statusCode}).',
+        );
+      }
+
+      if (mounted) setState(() => ipResult = decoded);
+    } catch (e) {
+      if (mounted) setState(() => ipError = 'Pencarian gagal: $e');
+    } finally {
+      client.close(force: true);
+      if (mounted) setState(() => ipBusy = false);
+    }
+  }
+
+  Widget ipInfoRow(String label, dynamic value) {
+    final text = value == null || value.toString().trim().isEmpty
+        ? '-'
+        : value.toString();
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 9),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 112,
+            child: Text(
+              label,
+              style: const TextStyle(color: Colors.white54),
+            ),
+          ),
+          Expanded(
+            child: SelectableText(
+              text,
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget ipLookupContent() {
+    final data = ipResult;
+
+    return ListView(
+      padding: const EdgeInsets.all(18),
+      children: [
+        const Text(
+          'IP LOOKUP',
+          style: TextStyle(fontSize: 25, fontWeight: FontWeight.w900),
+        ),
+        const SizedBox(height: 8),
+        const Text(
+          'Cari informasi alamat IP seperti lokasi, provider, dan ASN.',
+          style: TextStyle(color: Colors.white60),
+        ),
+        const SizedBox(height: 20),
+        TextField(
+          controller: ipController,
+          keyboardType: TextInputType.url,
+          autocorrect: false,
+          enableSuggestions: false,
+          decoration: const InputDecoration(
+            labelText: 'Masukkan alamat IP',
+            hintText: 'Contoh: 49.125.47.56',
+            prefixIcon: Icon(Icons.travel_explore),
+          ),
+        ),
+        const SizedBox(height: 12),
+        FilledButton.icon(
+          onPressed: ipBusy ? null : lookupIp,
+          icon: ipBusy
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.search),
+          label: Text(ipBusy ? 'MENCARI...' : 'CARI INFORMASI IP'),
+          style: FilledButton.styleFrom(
+            backgroundColor: blue,
+            minimumSize: const Size.fromHeight(50),
+          ),
+        ),
+        if (ipError != null) ...[
+          const SizedBox(height: 14),
+          Text(
+            ipError!,
+            style: const TextStyle(color: Colors.orangeAccent),
+          ),
+        ],
+        if (data != null) ...[
+          const SizedBox(height: 22),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: panel,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: cyan.withValues(alpha: .5)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'HASIL PENCARIAN',
+                  style: TextStyle(
+                    color: cyan,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                ipInfoRow('IP Address', data['ip']),
+                const Divider(color: Color(0xFF263B58)),
+                ipInfoRow('Versi IP', data['version']),
+                ipInfoRow('Kota', data['city']),
+                ipInfoRow('Provinsi', data['region']),
+                ipInfoRow('Kode wilayah', data['region_code']),
+                ipInfoRow('Negara', data['country_name']),
+                ipInfoRow('Kode negara', data['country_code']),
+                ipInfoRow('Benua', data['continent_code']),
+                ipInfoRow('Kode pos', data['postal']),
+                ipInfoRow('Latitude', data['latitude']),
+                ipInfoRow('Longitude', data['longitude']),
+                ipInfoRow('Timezone', data['timezone']),
+                ipInfoRow('UTC Offset', data['utc_offset']),
+                ipInfoRow('Provider / ISP', data['org']),
+                ipInfoRow('ASN', data['asn']),
+                ipInfoRow('Network', data['network']),
+                ipInfoRow('Mata uang', data['currency_name']),
+                ipInfoRow('Kode mata uang', data['currency']),
+                ipInfoRow('Bahasa', data['languages']),
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 16),
+        const Text(
+          'Data lokasi IP hanya perkiraan dan dapat berbeda dari lokasi perangkat sebenarnya. Layanan ipapi.co memiliki batas penggunaan.',
+          style: TextStyle(color: Colors.white38, fontSize: 11),
+        ),
+      ],
+    );
+  }
+
+  Future<void> loadData() async {
+    if (mounted) {
+      setState(() {
+        loading = true;
+        loadError = null;
+      });
+    }
+
+    try {
+      final planRows = await supabase
+          .from('plans')
+          .select('id,name,price,duration_minutes')
+          .order('duration_minutes');
+
+      final subRows = await supabase
+          .from('subscriptions')
+          .select(
+    height: 92,
           width: 92,
           decoration: BoxDecoration(
             color: panel,
