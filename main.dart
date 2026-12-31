@@ -370,726 +370,388 @@ class BrandMark extends StatelessWidget {
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
-
   @override
   State<HomePage> createState() => _HomePageState();
 }
 
 class _HomePageState extends State<HomePage> {
   static const tunnel = WireGuardTunnel();
-
-  final wireguardConfig = TextEditingController();
-  final ipController = TextEditingController();
-  final wgPrivateKey = TextEditingController();
-  final wgAddress = TextEditingController(text: '10.0.0.2/32');
-  final wgDns = TextEditingController(text: '1.1.1.1');
-  final wgPublicKey = TextEditingController();
-  final wgEndpoint = TextEditingController();
-  final wgAllowedIps = TextEditingController(text: '0.0.0.0/0, ::/0');
-  final List<Map<String, dynamic>> ipHistory = [];
-
-  bool ipBusy = false;
-  Map<String, dynamic>? ipResult;
-  String? ipError;
-
-  int tab = 0;
-
-  bool tunnelBusy = false;
-  bool tunnelOn = false;
-
-  bool loading = true;
-  bool trialBusy = false;
-
-  Map<String, dynamic>? subscription;
+  final config = TextEditingController();
+  final ip = TextEditingController();
+  final pk = TextEditingController();
+  final addr = TextEditingController(text: '10.0.0.2/32');
+  final dns = TextEditingController(text: '1.1.1.1');
+  final pub = TextEditingController();
+  final endpoint = TextEditingController();
+  final allowed = TextEditingController(text: '0.0.0.0/0, ::/0');
+  int page = 0;
+  bool connected = false, busy = false, ipBusy = false, loading = true, trialBusy = false;
+  Map<String, dynamic>? ipResult, subscription;
+  String? ipError, loadError;
   List<Map<String, dynamic>> plans = [];
-  String? loadError;
-
+  final List<Map<String, dynamic>> history = [];
+  final List<Map<String, String>> profiles = [];
   User get user => supabase.auth.currentUser!;
 
   @override
-  void initState() {
-    super.initState();
-    loadData();
-    refreshTunnelState();
-  }
+  void initState() { super.initState(); loadData(); refreshTunnel(); }
 
   @override
   void dispose() {
-    wireguardConfig.dispose();
-    ipController.dispose();
-    wgPrivateKey.dispose();
-    wgAddress.dispose();
-    wgDns.dispose();
-    wgPublicKey.dispose();
-    wgEndpoint.dispose();
-    wgAllowedIps.dispose();
-    super.dispose();
+    config.dispose(); ip.dispose(); pk.dispose(); addr.dispose(); dns.dispose();
+    pub.dispose(); endpoint.dispose(); allowed.dispose(); super.dispose();
   }
 
-  void message(String text) {
+  void say(String s) {
     if (!mounted) return;
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(text),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s), behavior: SnackBarBehavior.floating));
   }
 
-  Future<void> refreshTunnelState() async {
+  Future<void> refreshTunnel() async {
     try {
-      final state = await tunnel.state();
-
-      if (mounted) {
-        setState(() {
-          tunnelOn = state == WireGuardState.up;
-        });
-      }
-    } catch (_) {
-      if (mounted) {
-        setState(() => tunnelOn = false);
-      }
-    }
+      final s = await tunnel.state();
+      if (mounted) setState(() => connected = s == WireGuardState.up);
+    } catch (_) { if (mounted) setState(() => connected = false); }
   }
 
-  Future<void> toggleTunnel() async {
-    if (tunnelBusy) return;
-
-    setState(() => tunnelBusy = true);
-
+  Future<void> connectToggle() async {
+    if (busy) return;
+    setState(() => busy = true);
     try {
-      if (tunnelOn) {
+      if (connected) {
         await tunnel.stop();
-
-        if (mounted) {
-          setState(() => tunnelOn = false);
-        }
-
-        message('VPN berhasil diputus.');
+        if (mounted) setState(() => connected = false);
+        say('Koneksi VPN diputus.');
       } else {
-        final raw = wireguardConfig.text.trim();
-
-        if (raw.isEmpty) {
-          message(
-            'Masukkan konfigurasi WireGuard (.conf) terlebih dahulu.',
-          );
-          return;
-        }
-
-        final config = WireGuardConfig.parse(raw);
-        final permitted = await tunnel.prepare();
-
-        if (!permitted) {
-          message('Izin VPN Android belum diberikan.');
-          return;
-        }
-
-        await tunnel.start(config);
-
-        final state = await tunnel.state();
-
-        if (mounted) {
-          setState(() {
-            tunnelOn = state == WireGuardState.up;
-          });
-        }
-
-        message(
-          tunnelOn
-              ? 'VPN NSA PROXY tersambung!'
-              : 'VPN belum berhasil tersambung.',
-        );
+        if (config.text.trim().isEmpty) { say('Masukkan konfigurasi WireGuard terlebih dahulu.'); return; }
+        final c = WireGuardConfig.parse(config.text.trim());
+        if (!await tunnel.prepare()) { say('Izin VPN Android belum diberikan.'); return; }
+        await tunnel.start(c);
+        final s = await tunnel.state();
+        if (mounted) setState(() => connected = s == WireGuardState.up);
+        say(connected ? 'NSA PROXY terhubung.' : 'Koneksi belum berhasil.');
       }
-    } on WireGuardException catch (e) {
-      message('WireGuard ${e.code}: ${e.message}');
-    } catch (e) {
-      message('Koneksi gagal: $e');
-    } finally {
-      if (mounted) {
-        setState(() => tunnelBusy = false);
-      }
-    }
+    } on WireGuardException catch (e) { say('WireGuard ' + e.code + ': ' + e.message); }
+    catch (e) { say('Koneksi gagal: ' + e.toString()); }
+    finally { if (mounted) setState(() => busy = false); }
   }
 
-  Future<void> lookupIp() async {
-    final ip = ipController.text.trim();
-
-    if (InternetAddress.tryParse(ip) == null) {
-      setState(() {
-        ipError = 'Masukkan alamat IPv4 atau IPv6 yang valid.';
-        ipResult = null;
-      });
+  Future<void> lookup({bool own = false}) async {
+    final target = ip.text.trim();
+    if (!own && InternetAddress.tryParse(target) == null) {
+      setState(() { ipError = 'Masukkan alamat IPv4 atau IPv6 yang valid.'; ipResult = null; });
       return;
     }
-
-    setState(() {
-      ipBusy = true;
-      ipError = null;
-      ipResult = null;
-    });
-
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 15);
-
-    try {
-      final request = await client.getUrl(
-        Uri.https('ipapi.co', '/$ip/json/'),
-      );
-
-      request.headers.set(
-        HttpHeaders.acceptHeader,
-        'application/json',
-      );
-
-      final response = await request.close().timeout(
-        const Duration(seconds: 20),
-      );
-
-      final body = await response.transform(utf8.decoder).join();
-      final decoded = jsonDecode(body);
-
-      if (decoded is! Map<String, dynamic>) {
-        throw const FormatException(
-          'Respons server tidak dikenali.',
-        );
-      }
-
-      if (response.statusCode != 200 || decoded['error'] == true) {
-        throw Exception(
-          decoded['reason'] ??
-              decoded['message'] ??
-              'API gagal (${response.statusCode}).',
-        );
-      }
-
-      if (mounted) {
-        setState(() {
-          ipResult = decoded;
-          ipHistory.removeWhere((item) => item['ip'] == decoded['ip']);
-          ipHistory.insert(0, Map<String, dynamic>.from(decoded));
-          if (ipHistory.length > 30) ipHistory.removeLast();
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() => ipError = 'Pencarian gagal: $e');
-      }
-    } finally {
-      client.close(force: true);
-
-      if (mounted) {
-        setState(() => ipBusy = false);
-      }
-    }
-  }
-
-  Widget ipInfoRow(String label, dynamic value) {
-    final text = value == null || value.toString().trim().isEmpty
-        ? '-'
-        : value.toString();
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 9),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 112,
-            child: Text(
-              label,
-              style: const TextStyle(color: Colors.white54),
-            ),
-          ),
-          Expanded(
-            child: SelectableText(
-              text,
-              style: const TextStyle(fontWeight: FontWeight.w600),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> huntPublicIp() async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
     setState(() { ipBusy = true; ipError = null; ipResult = null; });
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
     try {
-      final request = await client.getUrl(Uri.https('ipapi.co', '/json/'));
-      final response = await request.close().timeout(const Duration(seconds: 20));
-      final decoded = jsonDecode(await response.transform(utf8.decoder).join());
-      if (response.statusCode != 200 || decoded is! Map<String, dynamic> || decoded['error'] == true) throw Exception('Layanan IP tidak merespons.');
+      final uri = own ? Uri.https('ipapi.co', '/json/') : Uri.https('ipapi.co', '/' + target + '/json/');
+      final req = await client.getUrl(uri);
+      req.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      final res = await req.close().timeout(const Duration(seconds: 18));
+      final data = jsonDecode(await res.transform(utf8.decoder).join());
+      if (res.statusCode != 200 || data is! Map<String, dynamic> || data['error'] == true) throw Exception('Layanan IP tidak tersedia.');
       if (mounted) setState(() {
-        ipResult = decoded;
-        ipHistory.removeWhere((item) => item['ip'] == decoded['ip']);
-        ipHistory.insert(0, Map<String, dynamic>.from(decoded));
-        if (ipHistory.length > 30) ipHistory.removeLast();
+        ipResult = data;
+        ip.text = data['ip']?.toString() ?? target;
+        history.removeWhere((x) => x['ip'] == data['ip']);
+        history.insert(0, Map<String, dynamic>.from(data));
+        if (history.length > 20) history.removeLast();
       });
-    } catch (e) {
-      if (mounted) setState(() => ipError = 'IP Hunt gagal: $e');
-    } finally {
-      client.close(force: true);
-      if (mounted) setState(() => ipBusy = false);
-    }
-  }
-
-  Widget ipHuntContent() => ListView(padding: const EdgeInsets.all(18), children: [
-    const Text('IP HUNT', style: TextStyle(fontSize: 25, fontWeight: FontWeight.w900)),
-    const SizedBox(height: 8),
-    const Text('Deteksi IP publik yang terlihat dari internet, lokasi perkiraan, dan ISP.', style: TextStyle(color: Colors.white60)),
-    const SizedBox(height: 16),
-    FilledButton.icon(onPressed: ipBusy ? null : huntPublicIp, icon: const Icon(Icons.radar), label: Text(ipBusy ? 'MENDETEKSI...' : 'HUNT IP SAYA'), style: FilledButton.styleFrom(backgroundColor: blue, minimumSize: const Size.fromHeight(50))),
-    if (ipError != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(ipError!, style: const TextStyle(color: Colors.orangeAccent))),
-    if (ipResult != null) Card(color: panel, child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text('IP TERDETEKSI', style: TextStyle(color: cyan, fontWeight: FontWeight.bold)),
-      const SizedBox(height: 8),
-      SelectableText(ipResult!['ip']?.toString() ?? '-', style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w900)),
-      ipInfoRow('Kota', ipResult!['city']),
-      ipInfoRow('Negara', ipResult!['country_name']),
-      ipInfoRow('Provider', ipResult!['org']),
-      ipInfoRow('ASN', ipResult!['asn']),
-      ipInfoRow('Koordinat', '${ipResult!['latitude'] ?? '-'}, ${ipResult!['longitude'] ?? '-'}'),
-    ]))),
-    const SizedBox(height: 18),
-    const Text('RIWAYAT PENCARIAN', style: TextStyle(fontWeight: FontWeight.w900)),
-    if (ipHistory.isEmpty) const Padding(padding: EdgeInsets.all(14), child: Text('Belum ada riwayat.', style: TextStyle(color: Colors.white54))),
-    ...ipHistory.map((item) => Card(color: panel, child: ListTile(
-      leading: const Icon(Icons.public, color: cyan),
-      title: Text(item['ip']?.toString() ?? '-'),
-      subtitle: Text('${item['city'] ?? '-'}, ${item['country_name'] ?? '-'}'),
-      onTap: () { ipController.text = item['ip']?.toString() ?? ''; setState(() => tab = 2); lookupIp(); },
-    ))),
-    const Text('IP Hunt ini mendeteksi IP publik dan bukan pencari server proxy aktif. Riwayat tersimpan selama aplikasi terbuka.', style: TextStyle(color: Colors.white38, fontSize: 11)),
-  ]);
-
-  void buildWireGuardConfig() {
-    final pk = wgPrivateKey.text.trim(), addr = wgAddress.text.trim(), pub = wgPublicKey.text.trim(), endpoint = wgEndpoint.text.trim();
-    if (pk.isEmpty || addr.isEmpty || pub.isEmpty || endpoint.isEmpty) { message('PrivateKey, Address, PublicKey, dan Endpoint wajib diisi.'); return; }
-    wireguardConfig.text = '[Interface]\nPrivateKey = $pk\nAddress = $addr\nDNS = ${wgDns.text.trim()}\n\n[Peer]\nPublicKey = $pub\nEndpoint = $endpoint\nAllowedIPs = ${wgAllowedIps.text.trim()}\nPersistentKeepalive = 25';
-    message('Konfigurasi disusun. Periksa di menu Connect sebelum digunakan.');
-    setState(() => tab = 4);
-  }
-
-  Widget racikContent() => ListView(padding: const EdgeInsets.all(18), children: [
-    const Text('RACIK BEBAS', style: TextStyle(fontSize: 25, fontWeight: FontWeight.w900)),
-    const SizedBox(height: 8),
-    const Text('Susun profil WireGuard dari detail server yang kamu miliki.', style: TextStyle(color: Colors.white60)),
-    const SizedBox(height: 18),
-    _racikField('Private Key perangkat', wgPrivateKey),
-    _racikField('Address', wgAddress),
-    _racikField('DNS', wgDns),
-    const Divider(height: 28),
-    _racikField('Public Key server', wgPublicKey),
-    _racikField('Endpoint server (host:port)', wgEndpoint),
-    _racikField('Allowed IPs', wgAllowedIps),
-    const SizedBox(height: 12),
-    FilledButton.icon(onPressed: buildWireGuardConfig, icon: const Icon(Icons.tune), label: const Text('RACIK KONFIGURASI'), style: FilledButton.styleFrom(backgroundColor: blue, minimumSize: const Size.fromHeight(50))),
-    const Text('Fitur ini menyusun konfigurasi dari data yang kamu masukkan. Tidak membuat server, key, atau endpoint otomatis.', style: TextStyle(color: Colors.white38, fontSize: 11)),
-  ]);
-
-  Widget _racikField(String label, TextEditingController controller) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    child: TextField(controller: controller, autocorrect: false, enableSuggestions: false, decoration: InputDecoration(labelText: label)),
-  );
-
-  Widget ipLookupContent() {
-    final data = ipResult;
-
-    return ListView(
-      padding: const EdgeInsets.all(18),
-      children: [
-        const Text(
-          'IP LOOKUP',
-          style: TextStyle(
-            fontSize: 25,
-            fontWeight: FontWeight.w900,
-          ),
-        ),
-        const SizedBox(height: 8),
-        const Text(
-          'Cari informasi alamat IP seperti lokasi, provider, dan ASN.',
-          style: TextStyle(color: Colors.white60),
-        ),
-        const SizedBox(height: 20),
-        TextField(
-          controller: ipController,
-          keyboardType: TextInputType.url,
-          autocorrect: false,
-          enableSuggestions: false,
-          decoration: const InputDecoration(
-            labelText: 'Masukkan alamat IP',
-            hintText: 'Contoh: 49.125.47.56',
-            prefixIcon: Icon(Icons.travel_explore),
-          ),
-        ),
-        const SizedBox(height: 12),
-        FilledButton.icon(
-          onPressed: ipBusy ? null : lookupIp,
-          icon: ipBusy
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                  ),
-                )
-              : const Icon(Icons.search),
-          label: Text(
-            ipBusy ? 'MENCARI...' : 'CARI INFORMASI IP',
-          ),
-          style: FilledButton.styleFrom(
-            backgroundColor: blue,
-            minimumSize: const Size.fromHeight(50),
-          ),
-        ),
-        if (ipError != null) ...[
-          const SizedBox(height: 14),
-          Text(
-            ipError!,
-            style: const TextStyle(color: Colors.orangeAccent),
-          ),
-        ],
-        if (data != null) ...[
-          const SizedBox(height: 22),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: panel,
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(
-                color: cyan.withValues(alpha: .5),
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'HASIL PENCARIAN',
-                  style: TextStyle(
-                    color: cyan,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                ipInfoRow('IP Address', data['ip']),
-                const Divider(color: Color(0xFF263B58)),
-                ipInfoRow('Versi IP', data['version']),
-                ipInfoRow('Kota', data['city']),
-                ipInfoRow('Provinsi', data['region']),
-                ipInfoRow('Kode wilayah', data['region_code']),
-                ipInfoRow('Negara', data['country_name']),
-                ipInfoRow('Kode negara', data['country_code']),
-                ipInfoRow('Benua', data['continent_code']),
-                ipInfoRow('Kode pos', data['postal']),
-                ipInfoRow('Latitude', data['latitude']),
-                ipInfoRow('Longitude', data['longitude']),
-                ipInfoRow('Timezone', data['timezone']),
-                ipInfoRow('UTC Offset', data['utc_offset']),
-                ipInfoRow('Provider / ISP', data['org']),
-                ipInfoRow('ASN', data['asn']),
-                ipInfoRow('Network', data['network']),
-                ipInfoRow('Mata uang', data['currency_name']),
-                ipInfoRow('Kode mata uang', data['currency']),
-                ipInfoRow('Bahasa', data['languages']),
-              ],
-            ),
-          ),
-        ],
-        const SizedBox(height: 16),
-        const Text(
-          'Data lokasi IP hanya perkiraan dan dapat berbeda dari lokasi perangkat sebenarnya. Layanan ipapi.co memiliki batas penggunaan.',
-          style: TextStyle(
-            color: Colors.white38,
-            fontSize: 11,
-          ),
-        ),
-      ],
-    );
+    } catch (e) { if (mounted) setState(() => ipError = 'Pencarian gagal: ' + e.toString()); }
+    finally { client.close(force: true); if (mounted) setState(() => ipBusy = false); }
   }
 
   Future<void> loadData() async {
-    if (mounted) {
-      setState(() {
-        loading = true;
-        loadError = null;
-      });
-    }
-
+    setState(() { loading = true; loadError = null; });
     try {
-      final planRows = await supabase
-          .from('plans')
-          .select('id,name,price,duration_minutes')
-          .order('duration_minutes');
-
-      final subRows = await supabase
-          .from('subscriptions')
-          .select(
-            'id,status,started_at,expires_at,plans(name,price,duration_minutes)',
-          )
-          .eq('user_id', user.id)
-          .order('started_at', ascending: false)
-          .limit(1);
-
-      plans = List<Map<String, dynamic>>.from(planRows);
-
-      subscription = subRows.isEmpty
-          ? null
-          : Map<String, dynamic>.from(subRows.first);
-    } catch (e) {
-      loadError = e.toString();
-    } finally {
-      if (mounted) {
-        setState(() => loading = false);
-      }
-    }
+      final p = await supabase.from('plans').select('id,name,price,duration_minutes').order('duration_minutes');
+      final s = await supabase.from('subscriptions')
+          .select('id,status,started_at,expires_at,plans(name,price,duration_minutes)')
+          .eq('user_id', user.id).order('started_at', ascending: false).limit(1);
+      plans = List<Map<String, dynamic>>.from(p);
+      subscription = s.isEmpty ? null : Map<String, dynamic>.from(s.first);
+    } catch (e) { loadError = e.toString(); }
+    finally { if (mounted) setState(() => loading = false); }
   }
 
-  Future<void> startTrial() async {
+  Future<void> trial() async {
     if (trialBusy) return;
-
     setState(() => trialBusy = true);
-
     try {
-      await supabase.functions.invoke(
-        'start-trial',
-        body: <String, dynamic>{},
-      );
-
-      message('Trial berhasil dimulai!');
+      await supabase.functions.invoke('start-trial', body: <String, dynamic>{});
+      say('Trial berhasil dimulai.');
       await loadData();
-    } on FunctionException catch (e) {
-      message(
-        'Trial gagal: ${e.details ?? e.reasonPhrase ?? e.toString()}',
-      );
-    } catch (e) {
-      message('Trial gagal: $e');
-    } finally {
-      if (mounted) {
-        setState(() => trialBusy = false);
-      }
+    } on FunctionException catch (e) { say('Trial gagal: ' + (e.details?.toString() ?? e.reasonPhrase ?? e.toString())); }
+    catch (e) { say('Trial gagal: ' + e.toString()); }
+    finally { if (mounted) setState(() => trialBusy = false); }
+  }
+
+  bool get active {
+    final d = DateTime.tryParse(subscription?['expires_at']?.toString() ?? '');
+    return subscription?['status'] == 'active' && d != null && d.isAfter(DateTime.now());
+  }
+
+  void makeConfig() {
+    if ([pk.text.trim(), addr.text.trim(), pub.text.trim(), endpoint.text.trim()].any((x) => x.isEmpty)) {
+      say('Private Key, Address, Public Key, dan Endpoint wajib diisi.'); return;
     }
+    config.text = '[Interface]\nPrivateKey = ' + pk.text.trim() +
+      '\nAddress = ' + addr.text.trim() + '\nDNS = ' + dns.text.trim() +
+      '\n\n[Peer]\nPublicKey = ' + pub.text.trim() +
+      '\nEndpoint = ' + endpoint.text.trim() + '\nAllowedIPs = ' + allowed.text.trim() +
+      '\nPersistentKeepalive = 25';
+    profiles.insert(0, {'name': 'Profil ' + (profiles.length + 1).toString(), 'endpoint': endpoint.text.trim()});
+    setState(() => page = 3);
+    say('Konfigurasi dibuat. Periksa sebelum menghubungkan.');
   }
 
-  Future<void> signOut() async {
-    await supabase.auth.signOut();
-  }
+  Widget card(Widget child) => Container(
+    padding: const EdgeInsets.all(16),
+    decoration: BoxDecoration(color: panel, borderRadius: BorderRadius.circular(19), border: Border.all(color: const Color(0xFF243650))),
+    child: child,
+  );
 
-  Widget dashboardContent() {
-    final sub = subscription;
-    final status = sub?['status']?.toString() ?? 'Tidak aktif';
+  Widget title(String a, String b) => Padding(
+    padding: const EdgeInsets.only(bottom: 17),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(a, style: const TextStyle(fontSize: 25, fontWeight: FontWeight.w900)),
+      const SizedBox(height: 5), Text(b, style: const TextStyle(color: Colors.white54)),
+    ]),
+  );
 
-    final expires = DateTime.tryParse(
-      sub?['expires_at']?.toString() ?? '',
-    );
+  Widget info(String a, dynamic b) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 6),
+    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      SizedBox(width: 105, child: Text(a, style: const TextStyle(color: Colors.white54, fontSize: 12))),
+      Expanded(child: SelectableText(b?.toString().isNotEmpty == true ? b.toString() : '-', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600))),
+    ]),
+  );
 
-    final active = status == 'active' &&
-        expires != null &&
-        expires.isAfter(DateTime.now());
+  Widget field(String label, TextEditingController c, {String? hint}) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: TextField(controller: c, autocorrect: false, enableSuggestions: false, decoration: InputDecoration(labelText: label, hintText: hint)),
+  );
 
-    return RefreshIndicator(
-      onRefresh: loadData,
-      child: ListView(
-        padding: const EdgeInsets.all(18),
-        children: [
-          const Text(
-            'NSA PROXY',
-            style: TextStyle(
-              fontSize: 26,
-              fontWeight: FontWeight.w900,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text('Halo, ${user.email ?? 'Pengguna'}'),
-          const SizedBox(height: 20),
-          Card(
-            color: panel,
-            child: ListTile(
-              title: const Text('STATUS LANGGANAN'),
-              subtitle: Text(
-                active ? 'AKTIF' : 'TIDAK AKTIF',
-              ),
-              trailing: Icon(
-                active ? Icons.check_circle : Icons.cancel,
-                color: active
-                    ? Colors.greenAccent
-                    : Colors.orangeAccent,
-              ),
-            ),
-          ),
+  Widget quick(IconData icon, String name, String desc, int target) => Padding(
+    padding: const EdgeInsets.only(bottom: 10),
+    child: InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: () => setState(() => page = target),
+      child: card(Row(children: [
+        Container(width: 44, height: 44, decoration: BoxDecoration(color: blue.withValues(alpha: .15), borderRadius: BorderRadius.circular(13)), child: Icon(icon, color: cyan)),
+        const SizedBox(width: 12),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(name, style: const TextStyle(fontWeight: FontWeight.bold)),
+          Text(desc, style: const TextStyle(color: Colors.white54, fontSize: 11)),
+        ])),
+        const Icon(Icons.chevron_right, color: Colors.white38),
+      ])),
+    ),
+  );
+
+  Widget home() {
+    return RefreshIndicator(onRefresh: loadData, child: ListView(padding: const EdgeInsets.all(18), children: [
+      Row(children: [
+        const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('NSA PROXY', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, letterSpacing: 1)),
+          Text('PRIVATE NETWORK • SECURE ACCESS', style: TextStyle(color: cyan, fontSize: 9, letterSpacing: 1.2)),
+        ])),
+        const Icon(Icons.shield_outlined, color: cyan, size: 34),
+      ]),
+      const SizedBox(height: 20),
+      Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(colors: [Color(0xFF123B70), Color(0xFF101A2B)], begin: Alignment.topLeft, end: Alignment.bottomRight),
+          borderRadius: BorderRadius.circular(23), border: Border.all(color: blue.withValues(alpha: .45)),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            const Expanded(child: Text('STATUS KONEKSI', style: TextStyle(color: Colors.white70, fontSize: 11, letterSpacing: 1))),
+            Icon(Icons.circle, size: 9, color: connected ? Colors.greenAccent : Colors.orangeAccent),
+            const SizedBox(width: 6),
+            Text(connected ? 'ONLINE' : 'OFFLINE', style: TextStyle(color: connected ? Colors.greenAccent : Colors.orangeAccent, fontWeight: FontWeight.bold)),
+          ]),
+          const SizedBox(height: 18),
+          Text(connected ? 'Terlindungi' : 'Siap terhubung?', style: const TextStyle(fontSize: 25, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 5),
+          Text(connected ? 'Tunnel WireGuard sedang berjalan.' : 'Pilih profil WireGuard untuk memulai.', style: const TextStyle(color: Colors.white70)),
           const SizedBox(height: 16),
-          if (loading)
-            const Center(child: CircularProgressIndicator())
-          else if (loadError != null)
-            Text('Gagal memuat data: $loadError')
-          else ...[
-            if (!active)
-              FilledButton.icon(
-                onPressed: trialBusy ? null : startTrial,
-                icon: const Icon(Icons.play_arrow),
-                label: const Text('MULAI TRIAL 20 MENIT'),
-              ),
-            const SizedBox(height: 20),
-            const Text(
-              'PILIH PAKET',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            ...plans.map(
-              (plan) => Card(
-                color: panel,
-                child: ListTile(
-                  title: Text(
-                    plan['name']?.toString() ?? 'Paket',
-                  ),
-                  subtitle: Text(
-                    'Durasi ${plan['duration_minutes']} menit',
-                  ),
-                  trailing: Text('Rp ${plan['price']}'),
-                ),
-              ),
-            ),
-          ],
-        ],
+          SizedBox(width: double.infinity, child: FilledButton.icon(
+            onPressed: () => setState(() => page = 3), icon: const Icon(Icons.bolt), label: const Text('BUKA KONEKSI'),
+            style: FilledButton.styleFrom(backgroundColor: blue, minimumSize: const Size.fromHeight(48)),
+          )),
+        ]),
       ),
-    );
+      const SizedBox(height: 14),
+      card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('AKUN & LANGGANAN', style: TextStyle(color: cyan, fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 1)),
+        const SizedBox(height: 9),
+        Text(user.email ?? '-', style: const TextStyle(fontWeight: FontWeight.bold)),
+        const SizedBox(height: 8),
+        Row(children: [
+          Icon(active ? Icons.verified : Icons.info_outline, size: 18, color: active ? Colors.greenAccent : Colors.orangeAccent),
+          const SizedBox(width: 7),
+          Text(active ? 'PAKET AKTIF' : 'BELUM ADA PAKET AKTIF', style: const TextStyle(fontSize: 12)),
+        ]),
+        if (!active) SizedBox(width: double.infinity, child: OutlinedButton(onPressed: trialBusy ? null : trial, child: Text(trialBusy ? 'MEMPROSES...' : 'MULAI TRIAL 20 MENIT'))),
+        if (loadError != null) Text(loadError!, style: const TextStyle(color: Colors.orangeAccent, fontSize: 10)),
+      ])),
+      const SizedBox(height: 20),
+      const Text('AKSES CEPAT', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1)),
+      const SizedBox(height: 10),
+      quick(Icons.radar, 'IP Hunt', 'Deteksi IP publik dan jaringan', 1),
+      quick(Icons.public, 'Server & lokasi', 'Kelola profil server WireGuard', 2),
+      quick(Icons.tune, 'Racik konfigurasi', 'Buat profil WireGuard sendiri', 4),
+    ]));
   }
 
-  Widget connectContent() {
-    return ListView(
-      padding: const EdgeInsets.all(18),
-      children: [
-        const Text(
-          'VPN CONNECTION',
-          style: TextStyle(
-            fontSize: 25,
-            fontWeight: FontWeight.w900,
-          ),
-        ),
-        const SizedBox(height: 18),
-        Icon(
-          tunnelOn ? Icons.shield : Icons.shield_outlined,
-          size: 70,
-          color: tunnelOn ? Colors.greenAccent : cyan,
-        ),
-        Center(
-          child: Text(
-            tunnelOn ? 'CONNECTED' : 'DISCONNECTED',
-            style: const TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-        ),
-        const SizedBox(height: 20),
-        TextField(
-          controller: wireguardConfig,
-          minLines: 8,
-          maxLines: 14,
-          autocorrect: false,
-          enableSuggestions: false,
-          decoration: const InputDecoration(
-            labelText: 'WireGuard Configuration',
-            hintText:
-                '[Interface]\nPrivateKey = ...\nAddress = ...\n\n[Peer]\nPublicKey = ...\nEndpoint = ...',
-            alignLabelWithHint: true,
-          ),
-        ),
-        const SizedBox(height: 14),
-        FilledButton.icon(
-          onPressed: tunnelBusy ? null : toggleTunnel,
-          icon: Icon(
-            tunnelOn
-                ? Icons.power_settings_new
-                : Icons.vpn_key,
-          ),
-          label: Text(
-            tunnelBusy
-                ? 'MEMPROSES...'
-                : tunnelOn
-                    ? 'DISCONNECT VPN'
-                    : 'CONNECT VPN',
-          ),
-          style: FilledButton.styleFrom(
-            backgroundColor: tunnelOn ? Colors.red : blue,
-            minimumSize: const Size.fromHeight(54),
-          ),
-        ),
-        const SizedBox(height: 14),
-        const Text(
-          'Koneksi membutuhkan konfigurasi WireGuard yang valid dan server VPN aktif.',
-          style: TextStyle(
-            color: Colors.white54,
-            fontSize: 12,
-          ),
-        ),
-      ],
-    );
-  }
+  Widget ipPage() => ListView(padding: const EdgeInsets.all(18), children: [
+    title('IP HUNT', 'Periksa IP publik, lokasi perkiraan, dan penyedia jaringan.'),
+    card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('DETEKSI IP PUBLIK', style: TextStyle(color: cyan, fontWeight: FontWeight.bold, fontSize: 11)),
+      const SizedBox(height: 7),
+      const Text('Lihat alamat IP yang terlihat oleh layanan internet.', style: TextStyle(color: Colors.white60, fontSize: 12)),
+      const SizedBox(height: 13),
+      SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: ipBusy ? null : () => lookup(own: true), icon: const Icon(Icons.radar), label: Text(ipBusy ? 'MEMERIKSA...' : 'HUNT IP SAYA'), style: FilledButton.styleFrom(backgroundColor: blue))),
+    ])),
+    if (ipError != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(ipError!, style: const TextStyle(color: Colors.orangeAccent))),
+    if (ipResult != null) ...[
+      const SizedBox(height: 12),
+      card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('HASIL DETEKSI', style: TextStyle(color: cyan, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 8),
+        SelectableText(ipResult!['ip']?.toString() ?? '-', style: const TextStyle(fontSize: 27, fontWeight: FontWeight.w900)),
+        const Divider(color: Color(0xFF263B58), height: 22),
+        info('Lokasi', (ipResult!['city'] ?? '-') .toString() + ', ' + (ipResult!['country_name'] ?? '-').toString()),
+        info('Provider', ipResult!['org']), info('ASN', ipResult!['asn']),
+        info('Koordinat', (ipResult!['latitude'] ?? '-').toString() + ', ' + (ipResult!['longitude'] ?? '-').toString()),
+        info('Zona waktu', ipResult!['timezone']),
+      ])),
+    ],
+    const SizedBox(height: 22),
+    title('IP LOOKUP', 'Cari informasi dari alamat IPv4 atau IPv6 tertentu.'),
+    field('Alamat IP', ip, hint: 'Contoh: 8.8.8.8'),
+    SizedBox(width: double.infinity, child: FilledButton(onPressed: ipBusy ? null : () => lookup(), child: const Text('CARI DETAIL IP'))),
+    if (ipResult != null) card(Column(children: [
+      info('Negara', ipResult!['country_name']), info('Provinsi', ipResult!['region']),
+      info('Kota', ipResult!['city']), info('Kode pos', ipResult!['postal']),
+      info('Network', ipResult!['network']), info('Mata uang', ipResult!['currency']),
+    ])),
+    const SizedBox(height: 18),
+    const Text('RIWAYAT PENCARIAN', style: TextStyle(fontWeight: FontWeight.w900)),
+    if (history.isEmpty) const Text('Belum ada riwayat.', style: TextStyle(color: Colors.white54)),
+    ...history.map((x) => ListTile(
+      contentPadding: EdgeInsets.zero, leading: const Icon(Icons.language, color: cyan),
+      title: Text(x['ip']?.toString() ?? '-'), subtitle: Text((x['city'] ?? '-').toString() + ', ' + (x['country_name'] ?? '-').toString()),
+      onTap: () { ip.text = x['ip']?.toString() ?? ''; lookup(); },
+    )),
+    const Text('Lokasi IP merupakan perkiraan. IP Hunt bukan pemindai server proxy aktif.', style: TextStyle(color: Colors.white38, fontSize: 11)),
+  ]);
 
-  Widget accountContent() {
-    return ListView(
-      padding: const EdgeInsets.all(18),
-      children: [
-        const Text(
-          'AKUN SAYA',
-          style: TextStyle(
-            fontSize: 25,
-            fontWeight: FontWeight.w900,
-          ),
-        ),
-        const SizedBox(height: 20),
-        const Icon(
-          Icons.account_circle,
-          size: 76,
-          color: cyan,
-        ),
-        const SizedBox(height: 12),
-        Center(
-          child: SelectableText(user.email ?? '-'),
-        ),
-        const SizedBox(height: 24),
-        ListTile(
-          leading: const Icon(Icons.refresh, color: cyan),
-          title: const Text('Perbarui data'),
-          onTap: loadData,
-        ),
-        ListTile(
-          leading: const Icon(
-            Icons.logout,
-            color: Colors.redAccent,
-          ),
-          title: const Text('Keluar dari akun'),
-          onTap: signOut,
-        ),
-      ],
-    );
-  }
+  Widget serverPage() => ListView(padding: const EdgeInsets.all(18), children: [
+    title('SERVER & LOKASI', 'Simpan endpoint server milikmu dan pilih profil yang akan digunakan.'),
+    card(const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Icon(Icons.public, color: cyan, size: 34), SizedBox(height: 10),
+      Text('DIREKTORI SERVER', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
+      SizedBox(height: 7),
+      Text('Direktori server online akan dihubungkan setelah sumber API resmi tersedia. Belum ada server publik yang diverifikasi, jadi aplikasi tidak menampilkan server palsu.', style: TextStyle(color: Colors.white60, fontSize: 12, height: 1.5)),
+    ])),
+    const SizedBox(height: 20),
+    const Text('PROFIL TERSIMPAN', style: TextStyle(fontWeight: FontWeight.w900)),
+    if (profiles.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Text('Belum ada profil. Buat melalui menu Racik.', style: TextStyle(color: Colors.white54))),
+    ...profiles.map((p) => Padding(padding: const EdgeInsets.only(top: 9), child: card(Row(children: [
+      const Icon(Icons.dns_outlined, color: cyan), const SizedBox(width: 12),
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(p['name'] ?? 'Profil', style: const TextStyle(fontWeight: FontWeight.bold)),
+        Text(p['endpoint'] ?? '-', style: const TextStyle(color: Colors.white54, fontSize: 11)),
+      ])),
+      IconButton(onPressed: () => setState(() => page = 3), icon: const Icon(Icons.play_circle_outline, color: cyan)),
+    ])))),
+    const SizedBox(height: 14),
+    FilledButton.icon(onPressed: () => setState(() => page = 4), icon: const Icon(Icons.add), label: const Text('TAMBAH PROFIL SERVER')),
+  ]);
+
+  Widget connectPage() => ListView(padding: const EdgeInsets.all(18), children: [
+    title('KONEKSI VPN', 'Kelola tunnel WireGuard NSA PROXY.'),
+    card(Column(children: [
+      Icon(connected ? Icons.shield : Icons.shield_outlined, size: 76, color: connected ? Colors.greenAccent : cyan),
+      const SizedBox(height: 10),
+      Text(connected ? 'CONNECTED' : 'DISCONNECTED', style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w900)),
+      Text(connected ? 'Tunnel WireGuard sedang aktif.' : 'Belum ada koneksi aktif.', style: const TextStyle(color: Colors.white60, fontSize: 12)),
+    ])),
+    const SizedBox(height: 17),
+    const Text('KONFIGURASI AKTIF', style: TextStyle(fontWeight: FontWeight.w900)),
+    const SizedBox(height: 8),
+    TextField(controller: config, minLines: 9, maxLines: 15, autocorrect: false, enableSuggestions: false, decoration: const InputDecoration(hintText: '[Interface]\nPrivateKey = ...\nAddress = ...\n\n[Peer]\nPublicKey = ...\nEndpoint = ...', alignLabelWithHint: true)),
+    const SizedBox(height: 14),
+    SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: busy ? null : connectToggle, icon: Icon(connected ? Icons.power_settings_new : Icons.vpn_key), label: Text(busy ? 'MEMPROSES...' : connected ? 'PUTUSKAN KONEKSI' : 'HUBUNGKAN VPN'), style: FilledButton.styleFrom(backgroundColor: connected ? Colors.red.shade700 : blue, minimumSize: const Size.fromHeight(52)))),
+    const SizedBox(height: 10),
+    const Text('Koneksi memerlukan konfigurasi WireGuard valid dan endpoint server aktif.', style: TextStyle(color: Colors.white38, fontSize: 11)),
+  ]);
+
+  Widget toolsPage() => ListView(padding: const EdgeInsets.all(18), children: [
+    title('RACIK KONFIGURASI', 'Susun profil WireGuard dari data server yang kamu miliki.'),
+    card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('INTERFACE / PERANGKAT', style: TextStyle(color: cyan, fontWeight: FontWeight.bold, fontSize: 11)),
+      const SizedBox(height: 13),
+      field('Private Key', pk), field('Address', addr, hint: '10.0.0.2/32'), field('DNS', dns, hint: '1.1.1.1'),
+      const Divider(height: 25, color: Color(0xFF263B58)),
+      const Text('PEER / SERVER', style: TextStyle(color: cyan, fontWeight: FontWeight.bold, fontSize: 11)),
+      const SizedBox(height: 13),
+      field('Public Key server', pub), field('Endpoint (host:port)', endpoint, hint: 'vpn.example.com:51820'),
+      field('Allowed IPs', allowed),
+      SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: makeConfig, icon: const Icon(Icons.build_circle_outlined), label: const Text('BUAT KONFIGURASI'), style: FilledButton.styleFrom(backgroundColor: blue, minimumSize: const Size.fromHeight(50)))),
+    ])),
+    const SizedBox(height: 10),
+    const Text('Key dan endpoint harus berasal dari server WireGuard yang sah. Aplikasi tidak membuat server atau kredensial otomatis.', style: TextStyle(color: Colors.white38, fontSize: 11)),
+  ]);
+
+  Widget accountPage() => ListView(padding: const EdgeInsets.all(18), children: [
+    title('AKUN SAYA', 'Pengaturan akun dan informasi langganan.'),
+    card(Column(children: [
+      const CircleAvatar(radius: 34, backgroundColor: Color(0xFF16365B), child: Icon(Icons.person, size: 38, color: cyan)),
+      const SizedBox(height: 12),
+      SelectableText(user.email ?? '-', style: const TextStyle(fontWeight: FontWeight.bold)),
+      const SizedBox(height: 14),
+      Row(children: [
+        const Expanded(child: Text('Status langganan', style: TextStyle(color: Colors.white60))),
+        Text(active ? 'AKTIF' : 'TIDAK AKTIF', style: TextStyle(color: active ? Colors.greenAccent : Colors.orangeAccent, fontWeight: FontWeight.bold)),
+      ]),
+      if (subscription?['expires_at'] != null) info('Berakhir', subscription!['expires_at']),
+    ])),
+    const SizedBox(height: 20),
+    Row(children: [const Expanded(child: Text('PAKET TERSEDIA', style: TextStyle(fontWeight: FontWeight.w900))), IconButton(onPressed: loadData, icon: const Icon(Icons.refresh, color: cyan))]),
+    if (loading) const Center(child: CircularProgressIndicator())
+    else if (loadError != null) Text(loadError!, style: const TextStyle(color: Colors.orangeAccent))
+    else if (plans.isEmpty) const Text('Belum ada paket tersedia.', style: TextStyle(color: Colors.white54))
+    else ...plans.map((p) => Padding(padding: const EdgeInsets.only(bottom: 9), child: card(Row(children: [
+      const Icon(Icons.workspace_premium_outlined, color: cyan), const SizedBox(width: 12),
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(p['name']?.toString() ?? 'Paket', style: const TextStyle(fontWeight: FontWeight.bold)),
+        Text((p['duration_minutes'] ?? '-').toString() + ' menit', style: const TextStyle(color: Colors.white54, fontSize: 11)),
+      ])),
+      Text('Rp ' + (p['price'] ?? '-').toString(), style: const TextStyle(fontWeight: FontWeight.w900)),
+    ])))),
+    ListTile(leading: const Icon(Icons.refresh, color: cyan), title: const Text('Perbarui data akun'), onTap: loadData),
+    ListTile(leading: const Icon(Icons.logout, color: Colors.redAccent), title: const Text('Keluar dari akun'), onTap: () => supabase.auth.signOut()),
+  ]);
 
   @override
   Widget build(BuildContext context) {
-    final pages = [dashboardContent(), ipHuntContent(), ipLookupContent(), racikContent(), connectContent(), accountContent()];
-
+    final pages = [home(), ipPage(), serverPage(), connectPage(), toolsPage(), accountPage()];
     return Scaffold(
-      body: SafeArea(
-        child: IndexedStack(
-          index: tab,
-          children: pages,
-        ),
-      ),
+      body: SafeArea(child: IndexedStack(index: page, children: pages)),
       bottomNavigationBar: NavigationBar(
-        selectedIndex: tab,
-        onDestinationSelected: (index) {
-          setState(() => tab = index);
-        },
+        selectedIndex: page,
+        onDestinationSelected: (i) => setState(() => page = i),
         destinations: const [
-          NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Beranda'),
+          NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
           NavigationDestination(icon: Icon(Icons.radar), label: 'IP Hunt'),
-          NavigationDestination(icon: Icon(Icons.travel_explore), label: 'IP Lookup'),
-          NavigationDestination(icon: Icon(Icons.tune), label: 'Racik'),
+          NavigationDestination(icon: Icon(Icons.public), label: 'Server'),
           NavigationDestination(icon: Icon(Icons.vpn_lock_outlined), selectedIcon: Icon(Icons.vpn_lock), label: 'Connect'),
+          NavigationDestination(icon: Icon(Icons.tune), label: 'Racik'),
           NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Akun'),
         ],
       ),
