@@ -502,7 +502,7 @@ class _HomePageState extends State<HomePage> {
       '\n\n[Peer]\nPublicKey = ' + pub.text.trim() +
       '\nEndpoint = ' + endpoint.text.trim() + '\nAllowedIPs = ' + allowed.text.trim() +
       '\nPersistentKeepalive = 25';
-    profiles.insert(0, {'name': 'Profil ' + (profiles.length + 1).toString(), 'endpoint': endpoint.text.trim()});
+    profiles.insert(0, {'name': 'Profil ' + (profiles.length + 1).toString(), 'endpoint': endpoint.text.trim(), 'config': config.text});
     setState(() => page = 3);
     say('Konfigurasi dibuat. Periksa sebelum menghubungkan.');
   }
@@ -580,7 +580,7 @@ class _HomePageState extends State<HomePage> {
           Text(connected ? 'Tunnel WireGuard sedang berjalan.' : 'Pilih profil WireGuard untuk memulai.', style: const TextStyle(color: Colors.white70)),
           const SizedBox(height: 16),
           SizedBox(width: double.infinity, child: FilledButton.icon(
-            onPressed: () => setState(() => page = 3), icon: const Icon(Icons.bolt), label: const Text('BUKA KONEKSI'),
+            onPressed: busy ? null : connectToggle, icon: const Icon(Icons.bolt), label: Text(busy ? 'MENGHUBUNGKAN...' : connected ? 'PUTUSKAN KONEKSI' : 'HUBUNGKAN SEKARANG'),
             style: FilledButton.styleFrom(backgroundColor: blue, minimumSize: const Size.fromHeight(48)),
           )),
         ]),
@@ -668,7 +668,7 @@ class _HomePageState extends State<HomePage> {
         Text(p['name'] ?? 'Profil', style: const TextStyle(fontWeight: FontWeight.bold)),
         Text(p['endpoint'] ?? '-', style: const TextStyle(color: Colors.white54, fontSize: 11)),
       ])),
-      IconButton(onPressed: () => setState(() => page = 3), icon: const Icon(Icons.play_circle_outline, color: cyan)),
+      IconButton(onPressed: busy ? null : () async { config.text = p['config'] ?? ''; setState(() => page = 3); await connectToggle(); }, icon: const Icon(Icons.play_circle_outline, color: cyan)),
     ])))),
     const SizedBox(height: 14),
     FilledButton.icon(onPressed: () => setState(() => page = 4), icon: const Icon(Icons.add), label: const Text('TAMBAH PROFIL SERVER')),
