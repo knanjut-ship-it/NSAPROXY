@@ -395,11 +395,11 @@ class _HomePageState extends State<HomePage> {
   final config = TextEditingController();
   final ip = TextEditingController();
   final pk = TextEditingController();
-  final addr = TextEditingController(text: '10.0.0.2/32');
+  final addr = TextEditingController(text: '10.66.66.2/32');
   final dns = TextEditingController(text: '1.1.1.1');
-  final pub = TextEditingController();
-  final endpoint = TextEditingController();
-  final allowed = TextEditingController(text: '0.0.0.0/0, ::/0');
+  final pub = TextEditingController(text: 'KV4ZOQOGsIAJMFYLpLNEG6IQ0skqNTC1uqhzitXfbyg=');
+  final endpoint = TextEditingController(text: '38.101.58.198:30002');
+  final allowed = TextEditingController(text: '0.0.0.0/0');
   int page = 0;
   bool pageForward = true;
   bool connected = false, busy = false, ipBusy = false, loading = true, trialBusy = false;
