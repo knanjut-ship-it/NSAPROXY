@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:flutter_wireguard_tunnel/flutter_wireguard_tunnel.dart';
 
@@ -409,7 +411,7 @@ class _HomePageState extends State<HomePage> {
   User get user => supabase.auth.currentUser!;
 
   @override
-  void initState() { super.initState(); loadData(); refreshTunnel(); }
+  void initState() { super.initState(); loadData(); refreshTunnel(); loadProfiles(); }
 
   @override
   void dispose() {
@@ -420,6 +422,89 @@ class _HomePageState extends State<HomePage> {
   void say(String s) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s), behavior: SnackBarBehavior.floating));
+  }
+
+  Future<void> loadProfiles() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('nsa_proxy_profiles_v1');
+      if (raw == null || raw.isEmpty) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        final restored = decoded.whereType<Map>().map((item) => Map<String, String>.from(item))
+          .where((item) => (item['config'] ?? '').trim().isNotEmpty).toList();
+        if (mounted) setState(() { profiles..clear()..addAll(restored); });
+      }
+    } catch (e) { say('Profil tersimpan tidak dapat dibaca: $e'); }
+  }
+
+  Future<void> saveProfiles() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('nsa_proxy_profiles_v1', jsonEncode(profiles));
+  }
+
+  void loadProfile(int index) {
+    if (index < 0 || index >= profiles.length) return;
+    config.text = profiles[index]['config'] ?? '';
+    setState(() => page = 3);
+    say('Profil dimuat ke konfigurasi aktif.');
+  }
+
+  Future<void> renameProfile(int index) async {
+    if (index < 0 || index >= profiles.length) return;
+    final c = TextEditingController(text: profiles[index]['name'] ?? '');
+    final name = await showDialog<String>(context: context, builder: (context) => AlertDialog(
+      title: const Text('Ubah nama profil'),
+      content: TextField(controller: c, autofocus: true, maxLength: 32),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('BATAL')),
+        FilledButton(onPressed: () => Navigator.pop(context, c.text.trim()), child: const Text('SIMPAN')),
+      ],
+    ));
+    c.dispose();
+    if (name == null || name.isEmpty) return;
+    setState(() => profiles[index]['name'] = name);
+    await saveProfiles();
+  }
+
+  Future<void> deleteProfile(int index) async {
+    if (index < 0 || index >= profiles.length) return;
+    final ok = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      title: const Text('Hapus profil?'),
+      content: const Text('Profil akan dihapus dari perangkat ini.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('BATAL')),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('HAPUS')),
+      ],
+    ));
+    if (ok != true) return;
+    setState(() => profiles.removeAt(index));
+    await saveProfiles();
+  }
+
+  Future<void> importConfigFromClipboard() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final value = data?.text?.trim() ?? '';
+    if (value.isEmpty) { say('Clipboard kosong. Salin konfigurasi WireGuard terlebih dahulu.'); return; }
+    try {
+      WireGuardConfig.parse(value);
+      config.text = value;
+      say('Konfigurasi berhasil diimpor.');
+    } catch (e) { say('Format konfigurasi tidak valid: $e'); }
+  }
+
+  Future<void> copyActiveConfig() async {
+    if (config.text.trim().isEmpty) { say('Belum ada konfigurasi untuk disalin.'); return; }
+    await Clipboard.setData(ClipboardData(text: config.text.trim()));
+    say('Konfigurasi disalin.');
+  }
+
+  void validateActiveConfig() {
+    if (config.text.trim().isEmpty) { say('Masukkan konfigurasi terlebih dahulu.'); return; }
+    try {
+      WireGuardConfig.parse(config.text.trim());
+      say('Format konfigurasi valid. Pastikan endpoint server aktif.');
+    } catch (e) { say('Konfigurasi belum valid: $e'); }
   }
 
   Future<void> refreshTunnel() async {
@@ -590,18 +675,23 @@ class _HomePageState extends State<HomePage> {
     return subscription?['status'] == 'active' && d != null && d.isAfter(DateTime.now());
   }
 
-  void makeConfig() {
+  Future<void> makeConfig() async {
     if ([pk.text.trim(), addr.text.trim(), pub.text.trim(), endpoint.text.trim()].any((x) => x.isEmpty)) {
       say('Private Key, Address, Public Key, dan Endpoint wajib diisi.'); return;
     }
-    config.text = '[Interface]\nPrivateKey = ' + pk.text.trim() +
-      '\nAddress = ' + addr.text.trim() + '\nDNS = ' + dns.text.trim() +
-      '\n\n[Peer]\nPublicKey = ' + pub.text.trim() +
-      '\nEndpoint = ' + endpoint.text.trim() + '\nAllowedIPs = ' + allowed.text.trim() +
-      '\nPersistentKeepalive = 25';
-    profiles.insert(0, {'name': 'Profil ' + (profiles.length + 1).toString(), 'endpoint': endpoint.text.trim(), 'config': config.text});
+    final generated = '[Interface]\\nPrivateKey = ' + pk.text.trim() +
+      '\\nAddress = ' + addr.text.trim() + '\\nDNS = ' + dns.text.trim() +
+      '\\n\\n[Peer]\\nPublicKey = ' + pub.text.trim() +
+      '\\nEndpoint = ' + endpoint.text.trim() + '\\nAllowedIPs = ' + allowed.text.trim() +
+      '\\nPersistentKeepalive = 25';
+    try { WireGuardConfig.parse(generated); }
+    catch (e) { say('Data konfigurasi belum valid: $e'); return; }
+    config.text = generated;
+    profiles.insert(0, {'name': 'Profil ' + (profiles.length + 1).toString(), 'endpoint': endpoint.text.trim(), 'config': generated});
+    await saveProfiles();
+    if (!mounted) return;
     setState(() => page = 3);
-    say('Konfigurasi dibuat. Periksa sebelum menghubungkan.');
+    say('Konfigurasi valid dan tersimpan.');
   }
 
   Widget card(Widget child) => Container(
@@ -765,14 +855,21 @@ class _HomePageState extends State<HomePage> {
     const SizedBox(height: 20),
     const Text('PROFIL TERSIMPAN', style: TextStyle(fontWeight: FontWeight.w900)),
     if (profiles.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Text('Belum ada profil. Buat melalui menu Racik.', style: TextStyle(color: Colors.white54))),
-    ...profiles.map((p) => Padding(padding: const EdgeInsets.only(top: 9), child: card(Row(children: [
-      const Icon(Icons.dns_outlined, color: cyan), const SizedBox(width: 12),
-      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(p['name'] ?? 'Profil', style: const TextStyle(fontWeight: FontWeight.bold)),
-        Text(p['endpoint'] ?? '-', style: const TextStyle(color: Colors.white54, fontSize: 11)),
-      ])),
-      IconButton(onPressed: busy ? null : () async { config.text = p['config'] ?? ''; setState(() => page = 3); await connectToggle(); }, icon: const Icon(Icons.play_circle_outline, color: cyan)),
-    ])))),
+    ...profiles.asMap().entries.map((entry) {
+      final index = entry.key;
+      final item = entry.value;
+      return Padding(padding: const EdgeInsets.only(top: 9), child: card(Row(children: [
+        const Icon(Icons.dns_outlined, color: cyan), const SizedBox(width: 10),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(item['name'] ?? 'Profil', style: const TextStyle(fontWeight: FontWeight.bold)),
+          Text(item['endpoint'] ?? '-', style: const TextStyle(color: Colors.white54, fontSize: 11)),
+        ])),
+        IconButton(tooltip: 'Muat', onPressed: () => loadProfile(index), icon: const Icon(Icons.file_open_outlined, color: Colors.white70)),
+        IconButton(tooltip: 'Ubah nama', onPressed: () => renameProfile(index), icon: const Icon(Icons.edit_outlined, color: cyan)),
+        IconButton(tooltip: 'Hubungkan', onPressed: busy ? null : () async { config.text = item['config'] ?? ''; setState(() => page = 3); await connectToggle(); }, icon: const Icon(Icons.play_circle_outline, color: Colors.greenAccent)),
+        IconButton(tooltip: 'Hapus', onPressed: () => deleteProfile(index), icon: const Icon(Icons.delete_outline, color: Colors.redAccent)),
+      ])));
+    }),
     const SizedBox(height: 14),
     FilledButton.icon(onPressed: () => setState(() => page = 4), icon: const Icon(Icons.add), label: const Text('TAMBAH PROFIL SERVER')),
   ]);
@@ -789,6 +886,12 @@ class _HomePageState extends State<HomePage> {
     const Text('KONFIGURASI AKTIF', style: TextStyle(fontWeight: FontWeight.w900)),
     const SizedBox(height: 8),
     TextField(controller: config, minLines: 9, maxLines: 15, autocorrect: false, enableSuggestions: false, decoration: const InputDecoration(hintText: '[Interface]\nPrivateKey = ...\nAddress = ...\n\n[Peer]\nPublicKey = ...\nEndpoint = ...', alignLabelWithHint: true)),
+     const SizedBox(height: 10),
+     Wrap(spacing: 8, runSpacing: 8, children: [
+       OutlinedButton.icon(onPressed: importConfigFromClipboard, icon: const Icon(Icons.content_paste), label: const Text('IMPOR')),
+       OutlinedButton.icon(onPressed: copyActiveConfig, icon: const Icon(Icons.copy), label: const Text('SALIN')),
+       OutlinedButton.icon(onPressed: validateActiveConfig, icon: const Icon(Icons.fact_check_outlined), label: const Text('VALIDASI')),
+     ]),
     const SizedBox(height: 14),
     SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: busy ? null : connectToggle, icon: Icon(connected ? Icons.power_settings_new : Icons.vpn_key), label: Text(busy ? 'MEMPROSES...' : connected ? 'PUTUSKAN KONEKSI' : 'HUBUNGKAN VPN'), style: FilledButton.styleFrom(backgroundColor: connected ? Colors.red.shade700 : blue, minimumSize: const Size.fromHeight(52)))),
     const SizedBox(height: 10),
