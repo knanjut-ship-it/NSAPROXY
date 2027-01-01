@@ -829,6 +829,20 @@ class _HomePageState extends State<HomePage> {
         info('Koordinat', (ipResult!['latitude'] ?? '-').toString() + ', ' + (ipResult!['longitude'] ?? '-').toString()),
         info('Zona waktu', ipResult!['timezone']),
       ])),
+      const SizedBox(height: 12),
+      SizedBox(
+        width: double.infinity,
+        child: FilledButton.icon(
+          onPressed: () => setState(() { pageForward = true; page = 3; }),
+          icon: const Icon(Icons.vpn_key),
+          label: const Text('LANJUT KE CONNECT'),
+          style: FilledButton.styleFrom(
+            backgroundColor: purple,
+            minimumSize: const Size.fromHeight(50),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          ),
+        ),
+      ),
     ],
     const SizedBox(height: 22),
     title('IP LOOKUP', 'Cari informasi dari alamat IPv4 atau IPv6 tertentu.'),
