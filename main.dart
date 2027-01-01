@@ -534,7 +534,11 @@ class _HomePageState extends State<HomePage> {
         if (mounted) setState(() => connected = false);
         say('Koneksi VPN diputus.');
       } else {
-        if (config.text.trim().isEmpty) { say('Masukkan konfigurasi WireGuard terlebih dahulu.'); return; }
+        if (config.text.trim().isEmpty) {
+          await loadProfiles();
+          if (profiles.isNotEmpty) config.text = profiles.first['config'] ?? '';
+        }
+        if (config.text.trim().isEmpty) { say('Belum ada profil WireGuard tersimpan. Profil perlu disiapkan satu kali.'); return; }
         final c = WireGuardConfig.parse(config.text.trim());
         if (!await tunnel.prepare()) { say('Izin VPN Android belum diberikan.'); return; }
         await tunnel.start(c);
@@ -822,8 +826,7 @@ class _HomePageState extends State<HomePage> {
       const Text('AKSES CEPAT', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1)),
       const SizedBox(height: 10),
       quick(Icons.radar, 'IP Hunt', 'Deteksi IP publik dan jaringan', 1),
-      quick(Icons.public, 'Server & lokasi', 'Kelola profil server WireGuard', 2),
-      quick(Icons.tune, 'Racik konfigurasi', 'Buat profil WireGuard sendiri', 4),
+      quick(Icons.vpn_lock_outlined, 'Connect VPN', 'Hubungkan profil tersimpan otomatis', 3),
     ]));
   }
 
@@ -1047,27 +1050,17 @@ class _HomePageState extends State<HomePage> {
   ]);
 
   Widget connectPage() => ListView(padding: const EdgeInsets.all(18), children: [
-    title('KONEKSI VPN', 'Kelola tunnel WireGuard NSA PROXY.'),
+    title('KONEKSI VPN', 'Hubungkan VPN menggunakan profil yang sudah tersimpan.'),
     card(Column(children: [
       Icon(connected ? Icons.shield : Icons.shield_outlined, size: 76, color: connected ? Colors.greenAccent : cyan),
       const SizedBox(height: 10),
       Text(connected ? 'CONNECTED' : 'DISCONNECTED', style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w900)),
-      Text(connected ? 'Tunnel WireGuard sedang aktif.' : 'Belum ada koneksi aktif.', style: const TextStyle(color: Colors.white60, fontSize: 12)),
+      Text(connected ? 'Tunnel WireGuard sedang aktif.' : 'Siap menggunakan profil tersimpan.', style: const TextStyle(color: Colors.white60, fontSize: 12)),
     ])),
-    const SizedBox(height: 17),
-    const Text('KONFIGURASI AKTIF', style: TextStyle(fontWeight: FontWeight.w900)),
-    const SizedBox(height: 8),
-    TextField(controller: config, minLines: 9, maxLines: 15, autocorrect: false, enableSuggestions: false, decoration: const InputDecoration(hintText: '[Interface]\nPrivateKey = ...\nAddress = ...\n\n[Peer]\nPublicKey = ...\nEndpoint = ...', alignLabelWithHint: true)),
-     const SizedBox(height: 10),
-     Wrap(spacing: 8, runSpacing: 8, children: [
-       OutlinedButton.icon(onPressed: importConfigFromClipboard, icon: const Icon(Icons.content_paste), label: const Text('IMPOR')),
-       OutlinedButton.icon(onPressed: copyActiveConfig, icon: const Icon(Icons.copy), label: const Text('SALIN')),
-       OutlinedButton.icon(onPressed: validateActiveConfig, icon: const Icon(Icons.fact_check_outlined), label: const Text('VALIDASI')),
-     ]),
     const SizedBox(height: 14),
     SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: busy ? null : connectToggle, icon: Icon(connected ? Icons.power_settings_new : Icons.vpn_key), label: Text(busy ? 'MEMPROSES...' : connected ? 'PUTUSKAN KONEKSI' : 'HUBUNGKAN VPN'), style: FilledButton.styleFrom(backgroundColor: connected ? Colors.red.shade700 : blue, minimumSize: const Size.fromHeight(52)))),
     const SizedBox(height: 10),
-    const Text('Koneksi memerlukan konfigurasi WireGuard valid dan endpoint server aktif.', style: TextStyle(color: Colors.white38, fontSize: 11)),
+    const Text('Profil WireGuard tetap tersimpan di aplikasi. Pengaturan lanjutan disembunyikan dari menu utama.', style: TextStyle(color: Colors.white38, fontSize: 11)),
   ]);
 
   Widget toolsPage() => ListView(padding: const EdgeInsets.all(18), children: [
@@ -1154,17 +1147,18 @@ class _HomePageState extends State<HomePage> {
         child: ClipRRect(
           borderRadius: BorderRadius.circular(20),
           child: NavigationBar(
-        selectedIndex: page,
-        onDestinationSelected: (i) => setState(() {
-          pageForward = i >= page;
-          page = i;
-        }),
+        selectedIndex: page == 0 ? 0 : page == 1 ? 1 : page == 3 ? 2 : 3,
+        onDestinationSelected: (i) {
+          final target = [0, 1, 3, 5][i];
+          setState(() {
+            pageForward = target >= page;
+            page = target;
+          });
+        },
         destinations: const [
           NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
           NavigationDestination(icon: Icon(Icons.radar), label: 'IP Hunt'),
-          NavigationDestination(icon: Icon(Icons.public), label: 'Server'),
           NavigationDestination(icon: Icon(Icons.vpn_lock_outlined), selectedIcon: Icon(Icons.vpn_lock), label: 'Connect'),
-          NavigationDestination(icon: Icon(Icons.tune), label: 'Racik'),
           NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Akun'),
         ],
           ),
