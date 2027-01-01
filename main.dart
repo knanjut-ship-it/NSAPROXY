@@ -409,6 +409,8 @@ class _HomePageState extends State<HomePage> {
   final List<Map<String, dynamic>> history = [];
   final List<Map<String, String>> profiles = [];
   User get user => supabase.auth.currentUser!;
+  bool get isAdmin => user.appMetadata['role'] == 'admin';
+  bool get unlimitedServers => isAdmin || user.appMetadata['server_limit'] == 'unlimited';
 
   @override
   void initState() { super.initState(); loadData(); refreshTunnel(); loadProfiles(); }
@@ -778,6 +780,10 @@ class _HomePageState extends State<HomePage> {
         const Text('AKUN & LANGGANAN', style: TextStyle(color: cyan, fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 1)),
         const SizedBox(height: 9),
         Text(user.email ?? '-', style: const TextStyle(fontWeight: FontWeight.bold)),
+        if (isAdmin) ...[
+          const SizedBox(height: 8),
+          Row(children: const [Icon(Icons.verified_user, color: cyan, size: 17), SizedBox(width: 6), Text('ADMIN • SERVER UNLIMITED', style: TextStyle(color: cyan, fontSize: 11, fontWeight: FontWeight.w900, letterSpacing: .7))]),
+        ],
         const SizedBox(height: 8),
         Row(children: [
           Icon(active ? Icons.verified : Icons.info_outline, size: 18, color: active ? Colors.greenAccent : Colors.orangeAccent),
@@ -853,7 +859,10 @@ class _HomePageState extends State<HomePage> {
       Text('Direktori server online akan dihubungkan setelah sumber API resmi tersedia. Belum ada server publik yang diverifikasi, jadi aplikasi tidak menampilkan server palsu.', style: TextStyle(color: Colors.white60, fontSize: 12, height: 1.5)),
     ])),
     const SizedBox(height: 20),
-    const Text('PROFIL TERSIMPAN', style: TextStyle(fontWeight: FontWeight.w900)),
+    Row(children: [
+      const Expanded(child: Text('PROFIL TERSIMPAN', style: TextStyle(fontWeight: FontWeight.w900))),
+      if (unlimitedServers) const Text('UNLIMITED', style: TextStyle(color: cyan, fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 1)),
+    ]),
     if (profiles.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Text('Belum ada profil. Buat melalui menu Racik.', style: TextStyle(color: Colors.white54))),
     ...profiles.asMap().entries.map((entry) {
       final index = entry.key;
