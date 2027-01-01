@@ -394,6 +394,11 @@ class _HomePageState extends State<HomePage> {
   static const tunnel = WireGuardTunnel();
   final config = TextEditingController();
   final ip = TextEditingController();
+  final manualCountry = TextEditingController();
+  final manualCity = TextEditingController();
+  final manualIsp = TextEditingController();
+  final manualAsn = TextEditingController();
+  final manualPostal = TextEditingController();
   final pk = TextEditingController();
   final addr = TextEditingController(text: '10.66.66.2/32');
   final dns = TextEditingController(text: '1.1.1.1');
@@ -419,7 +424,9 @@ class _HomePageState extends State<HomePage> {
 
   @override
   void dispose() {
-    config.dispose(); ip.dispose(); pk.dispose(); addr.dispose(); dns.dispose();
+    config.dispose(); ip.dispose(); manualCountry.dispose(); manualCity.dispose();
+    manualIsp.dispose(); manualAsn.dispose(); manualPostal.dispose();
+    pk.dispose(); addr.dispose(); dns.dispose();
     pub.dispose(); endpoint.dispose(); allowed.dispose(); super.dispose();
   }
 
@@ -538,6 +545,22 @@ class _HomePageState extends State<HomePage> {
     } on WireGuardException catch (e) { say('WireGuard ' + e.code + ': ' + e.message); }
     catch (e) { say('Koneksi gagal: ' + e.toString()); }
     finally { if (mounted) setState(() => busy = false); }
+  }
+
+  void submitManualCriteria() {
+    final country = manualCountry.text.trim();
+    final city = manualCity.text.trim();
+    if (country.isEmpty || city.isEmpty) {
+      setState(() {
+        ipResult = null;
+        ipError = 'Negara dan kota wajib diisi untuk Mode Manual.';
+      });
+      return;
+    }
+    setState(() {
+      ipResult = null;
+      ipError = 'Kriteria manual tersimpan di formulir: $city, $country. Mesin pencarian berdasarkan negara/kota/ISP/ASN/kode pos belum tersedia di API, jadi belum ada IP hasil yang bisa ditampilkan.';
+    });
   }
 
   Future<void> lookup({bool own = false}) async {
@@ -836,7 +859,17 @@ class _HomePageState extends State<HomePage> {
         children: [
           const Text('TARGET IP', style: TextStyle(color: cyan, fontWeight: FontWeight.bold, fontSize: 11)),
           const SizedBox(height: 8),
-          field('Alamat IP target', ip, hint: 'Contoh: 8.8.8.8'),
+          if (selectedHuntMode == 'Mode manual') ...[
+            const Text('KRITERIA IP YANG DICARI', style: TextStyle(color: cyan, fontWeight: FontWeight.bold, fontSize: 11)),
+            const SizedBox(height: 8),
+            field('1. Negara *', manualCountry, hint: 'Contoh: Indonesia'),
+            field('2. Kota *', manualCity, hint: 'Contoh: Jakarta'),
+            field('3. ISP (opsional)', manualIsp, hint: 'Contoh: Telkom Indonesia'),
+            field('4. ASN (opsional)', manualAsn, hint: 'Contoh: AS7713'),
+            field('5. Kode pos (opsional)', manualPostal, hint: 'Contoh: 10110'),
+          ] else ...[
+            field('Alamat IP target', ip, hint: 'Contoh: 8.8.8.8'),
+          ],
           const Text('JUMLAH HASIL', style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.bold)),
           const SizedBox(height: 9),
           Wrap(
@@ -854,9 +887,15 @@ class _HomePageState extends State<HomePage> {
           SizedBox(
             width: double.infinity,
             child: FilledButton.icon(
-              onPressed: ipBusy ? null : () => lookup(),
+              onPressed: ipBusy ? null : () {
+                if (selectedHuntMode == 'Mode manual') {
+                  submitManualCriteria();
+                } else {
+                  lookup();
+                }
+              },
               icon: const Icon(Icons.radar),
-              label: Text(ipBusy ? 'MEMERIKSA...' : 'MULAI PENCARIAN'),
+              label: Text(ipBusy ? 'MEMERIKSA...' : selectedHuntMode == 'Mode manual' ? 'CARI BERDASARKAN KRITERIA' : 'MULAI PENCARIAN'),
               style: FilledButton.styleFrom(
                 backgroundColor: purple,
                 minimumSize: const Size.fromHeight(50),
