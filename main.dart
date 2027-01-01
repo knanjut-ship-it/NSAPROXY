@@ -411,6 +411,7 @@ class _HomePageState extends State<HomePage> {
   int huntLimit = 5;
   bool connected = false, busy = false, ipBusy = false, loading = true, trialBusy = false;
   Map<String, dynamic>? ipResult, subscription;
+  List<Map<String, dynamic>> huntResults = [];
   String? ipError, loadError;
   List<Map<String, dynamic>> plans = [];
   final List<Map<String, dynamic>> history = [];
@@ -575,7 +576,53 @@ class _HomePageState extends State<HomePage> {
       return;
     }
 
-    setState(() { ipBusy = true; ipError = null; ipResult = null; });
+    setState(() { ipBusy = true; ipError = null; ipResult = null; huntResults = []; });
+    if (!own && !forceIpv4) {
+      final apiClient = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+      try {
+        final req = await apiClient.postUrl(Uri.parse('https://api.nusa-proxy.web.id/hunt'))
+            .timeout(const Duration(seconds: 12));
+        req.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
+        req.headers.set(HttpHeaders.acceptHeader, 'application/json');
+        req.write(jsonEncode({
+          'ip': target,
+          'count': huntLimit,
+          'mode': selectedHuntMode,
+        }));
+        final response = await req.close().timeout(const Duration(seconds: 20));
+        final body = await response.transform(utf8.decoder).join();
+        if (response.statusCode != HttpStatus.ok) {
+          throw HttpException('API NUSA HTTP ${response.statusCode}: ${body.substring(0, body.length > 180 ? 180 : body.length)}');
+        }
+        final decoded = jsonDecode(body);
+        if (decoded is! Map || decoded['results'] is! List) {
+          throw const FormatException('Format hasil /hunt tidak valid.');
+        }
+        final found = (decoded['results'] as List)
+            .whereType<Map>()
+            .map((x) => Map<String, dynamic>.from(x))
+            .toList();
+        if (found.length != huntLimit) {
+          throw Exception('Server mengembalikan ${found.length} dari ${huntLimit} IP yang diminta. Belum cukup kandidat valid.');
+        }
+        if (mounted) setState(() {
+          huntResults = found;
+          ipResult = found.first;
+          ip.text = target;
+          for (final item in found.reversed) {
+            history.removeWhere((x) => x['ip'] == item['ip']);
+            history.insert(0, Map<String, dynamic>.from(item));
+          }
+          if (history.length > 20) history.removeRange(20, history.length);
+        });
+      } catch (e) {
+        if (mounted) setState(() => ipError = 'Pencarian NUSA gagal: ${e.toString().replaceFirst('Exception: ', '')}');
+      } finally {
+        apiClient.close(force: true);
+        if (mounted) setState(() => ipBusy = false);
+      }
+      return;
+    }
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
 
     Future<Map<String, dynamic>> request(Uri uri, String provider) async {
@@ -956,6 +1003,27 @@ class _HomePageState extends State<HomePage> {
             info('ASN', ipResult!['asn']),
             info('Network', ipResult!['network']),
             info('Jenis IP', (ipResult!['ip']?.toString().contains(':') ?? false) ? 'IPv6' : 'IPv4'),
+            if (huntResults.isNotEmpty) ...[
+              const Divider(color: Color(0xFF263B58), height: 22),
+              Text('KANDIDAT IP (${huntResults.length})', style: const TextStyle(color: cyan, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 6),
+              const Text('Alamat berasal dari jaringan yang diumumkan di routing internet; bukan jaminan host aktif atau tersedia untuk koneksi VPN.', style: TextStyle(color: Colors.white54, fontSize: 10)),
+              ...huntResults.asMap().entries.map((entry) {
+                final item = entry.value;
+                return ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: CircleAvatar(radius: 13, child: Text('${entry.key + 1}', style: const TextStyle(fontSize: 11))),
+                  title: SelectableText(item['ip']?.toString() ?? '-'),
+                  subtitle: Text('${item['city'] ?? '-'}, ${item['country_name'] ?? '-'} • ${item['org'] ?? 'ISP tidak diketahui}', style: const TextStyle(fontSize: 10)),
+                  trailing: IconButton(
+                    tooltip: 'Pakai IP ini sebagai target',
+                    icon: const Icon(Icons.north_west, color: cyan, size: 18),
+                    onPressed: () => setState(() => ip.text = item['ip']?.toString() ?? ''),
+                  ),
+                );
+              }),
+            ],
           ],
         )),
         const SizedBox(height: 12),
