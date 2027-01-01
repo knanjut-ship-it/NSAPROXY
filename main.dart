@@ -402,6 +402,8 @@ class _HomePageState extends State<HomePage> {
   final allowed = TextEditingController(text: '0.0.0.0/0');
   int page = 0;
   bool pageForward = true;
+  String selectedHuntMode = 'NUSA Otomatis';
+  int huntLimit = 5;
   bool connected = false, busy = false, ipBusy = false, loading = true, trialBusy = false;
   Map<String, dynamic>? ipResult, subscription;
   String? ipError, loadError;
@@ -802,72 +804,175 @@ class _HomePageState extends State<HomePage> {
     ]));
   }
 
-  Widget ipPage() => ListView(padding: const EdgeInsets.all(18), children: [
-    title('IP HUNT', 'Periksa IP publik, lokasi perkiraan, dan penyedia jaringan.'),
-    card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text('DETEKSI IP PUBLIK', style: TextStyle(color: cyan, fontWeight: FontWeight.bold, fontSize: 11)),
-      const SizedBox(height: 7),
-      const Text('Lihat alamat IP yang terlihat oleh layanan internet.', style: TextStyle(color: Colors.white60, fontSize: 12)),
-      const SizedBox(height: 13),
-      SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: ipBusy ? null : () => lookup(own: true), icon: const Icon(Icons.radar), label: Text(ipBusy ? 'MEMERIKSA...' : 'HUNT IP SAYA'), style: FilledButton.styleFrom(backgroundColor: blue))),
-    ])),
-    if (ipError != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(ipError!, style: const TextStyle(color: Colors.orangeAccent))),
-    if (ipResult != null) ...[
-      const SizedBox(height: 12),
-      card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('HASIL DETEKSI', style: TextStyle(color: cyan, fontWeight: FontWeight.bold)),
-        const SizedBox(height: 8),
-        SelectableText(ipResult!['ip']?.toString() ?? '-', style: const TextStyle(fontSize: 27, fontWeight: FontWeight.w900)),
-        const Divider(color: Color(0xFF263B58), height: 22),
-        info('Lokasi', (ipResult!['city'] ?? '-') .toString() + ', ' + (ipResult!['country_name'] ?? '-').toString()),
-        info('Jenis IP', (ipResult!['ip']?.toString().contains(':') ?? false) ? 'IPv6' : 'IPv4'),
-        info('Provider / ISP', ipResult!['org']),
-        info('ASN', ipResult!['asn']),
-        info('Network', ipResult!['network']),
-        info('Kode pos', ipResult!['postal']),
-        info('Mata uang', ipResult!['currency']),
-        info('Koordinat', (ipResult!['latitude'] ?? '-').toString() + ', ' + (ipResult!['longitude'] ?? '-').toString()),
-        info('Zona waktu', ipResult!['timezone']),
-      ])),
-      const SizedBox(height: 12),
-      SizedBox(
-        width: double.infinity,
-        child: FilledButton.icon(
-          onPressed: busy ? null : () async {
-            if (config.text.trim().isEmpty && profiles.isNotEmpty) {
-              config.text = profiles.first['config'] ?? '';
-            }
-            await connectToggle();
-          },
-          icon: Icon(connected ? Icons.power_settings_new : Icons.vpn_key),
-          label: Text(busy ? 'MENGHUBUNGKAN...' : connected ? 'PUTUSKAN KONEKSI' : 'CONNECT SEKARANG'),
-          style: FilledButton.styleFrom(
-            backgroundColor: purple,
-            minimumSize: const Size.fromHeight(50),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+  Widget ipPage() => ListView(
+    padding: const EdgeInsets.all(18),
+    children: [
+      title('PILIH METODE NUSA MATCH', 'Pilih satu mode untuk memeriksa IP target.'),
+      const Text('8 MODE HUNTING', style: TextStyle(fontSize: 27, fontWeight: FontWeight.w900)),
+      const SizedBox(height: 6),
+      const Text('Pilih mode pemeriksaan yang sesuai kebutuhan.', style: TextStyle(color: Colors.white60)),
+      const SizedBox(height: 16),
+      GridView.count(
+        crossAxisCount: 2,
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        crossAxisSpacing: 10,
+        mainAxisSpacing: 10,
+        childAspectRatio: 1.42,
+        children: [
+          _huntModeCard(Icons.auto_awesome, 'NUSA Otomatis', 'Paling mirip', 'NUSA Otomatis'),
+          _huntModeCard(Icons.bolt, 'NUSA Presisi', 'Paling ketat', 'NUSA Presisi'),
+          _huntModeCard(Icons.my_location, 'Incar Kota', 'Satu kota', 'Incar Kota'),
+          _huntModeCard(Icons.hub, 'Incar Jaringan', 'Satu ASN', 'Incar Jaringan'),
+          _huntModeCard(Icons.public, 'Badai negara', 'Satu negara', 'Badai negara'),
+          _huntModeCard(Icons.settings, 'Mode manual', 'Atur sendiri', 'Mode manual'),
+          _huntModeCard(Icons.swap_horiz, 'Ubah IPv6', 'IPv6 to IPv4', 'Ubah IPv6'),
+          _huntModeCard(Icons.dns, 'Hosting/VPN', 'IP server', 'Hosting/VPN'),
+        ],
+      ),
+      const SizedBox(height: 18),
+      card(Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('TARGET IP', style: TextStyle(color: cyan, fontWeight: FontWeight.bold, fontSize: 11)),
+          const SizedBox(height: 8),
+          field('Alamat IP target', ip, hint: 'Contoh: 8.8.8.8'),
+          const Text('JUMLAH HASIL', style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 9),
+          Wrap(
+            spacing: 8,
+            children: [1, 5, 10, 15].map((n) => ChoiceChip(
+              label: Text('$n IP'),
+              selected: huntLimit == n,
+              onSelected: (_) => setState(() => huntLimit = n),
+              selectedColor: blue,
+              backgroundColor: const Color(0xFF101D31),
+              labelStyle: TextStyle(color: huntLimit == n ? Colors.white : Colors.white70),
+            )).toList(),
+          ),
+          const SizedBox(height: 14),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: ipBusy ? null : () => lookup(),
+              icon: const Icon(Icons.radar),
+              label: Text(ipBusy ? 'MEMERIKSA...' : 'MULAI PENCARIAN'),
+              style: FilledButton.styleFrom(
+                backgroundColor: purple,
+                minimumSize: const Size.fromHeight(50),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text('Mode dipilih: $selectedHuntMode', style: const TextStyle(color: cyan, fontSize: 11)),
+          const Text(
+            'Tahap ini memeriksa detail IP target yang dimasukkan. Pencarian banyak IP dan pencocokan otomatis belum diaktifkan.',
+            style: TextStyle(color: Colors.white38, fontSize: 10, height: 1.4),
+          ),
+        ],
+      )),
+      if (ipError != null) Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: Text(ipError!, style: const TextStyle(color: Colors.orangeAccent)),
+      ),
+      if (ipResult != null) ...[
+        const SizedBox(height: 14),
+        card(Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('HASIL PEMERIKSAAN', style: TextStyle(color: cyan, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            SelectableText(ipResult!['ip']?.toString() ?? '-', style: const TextStyle(fontSize: 25, fontWeight: FontWeight.w900)),
+            const Divider(color: Color(0xFF263B58), height: 22),
+            info('Mode', selectedHuntMode),
+            info('Lokasi', (ipResult!['city'] ?? '-').toString() + ', ' + (ipResult!['country_name'] ?? '-').toString()),
+            info('Provider / ISP', ipResult!['org']),
+            info('ASN', ipResult!['asn']),
+            info('Network', ipResult!['network']),
+            info('Jenis IP', (ipResult!['ip']?.toString().contains(':') ?? false) ? 'IPv6' : 'IPv4'),
+          ],
+        )),
+        const SizedBox(height: 12),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton.icon(
+            onPressed: busy ? null : () async {
+              if (config.text.trim().isEmpty && profiles.isNotEmpty) {
+                config.text = profiles.first['config'] ?? '';
+              }
+              await connectToggle();
+            },
+            icon: Icon(connected ? Icons.power_settings_new : Icons.vpn_key),
+            label: Text(busy ? 'MENGHUBUNGKAN...' : connected ? 'PUTUSKAN KONEKSI' : 'HUBUNGKAN VPN'),
+            style: FilledButton.styleFrom(backgroundColor: purple, minimumSize: const Size.fromHeight(50)),
           ),
         ),
-      ),
+      ],
+      const SizedBox(height: 20),
+      card(Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('DETEKSI IP SAYA', style: TextStyle(color: cyan, fontWeight: FontWeight.bold, fontSize: 11)),
+          const SizedBox(height: 7),
+          const Text('Periksa alamat IP publik koneksi perangkat ini.', style: TextStyle(color: Colors.white60, fontSize: 12)),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: ipBusy ? null : () => lookup(own: true),
+              icon: const Icon(Icons.radar),
+              label: const Text('HUNT IP SAYA'),
+            ),
+          ),
+        ],
+      )),
+      const SizedBox(height: 18),
+      const Text('RIWAYAT PENCARIAN', style: TextStyle(fontWeight: FontWeight.w900)),
+      if (history.isEmpty) const Text('Belum ada riwayat.', style: TextStyle(color: Colors.white54)),
+      ...history.map((x) => ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: const Icon(Icons.language, color: cyan),
+        title: Text(x['ip']?.toString() ?? '-'),
+        subtitle: Text((x['city'] ?? '-').toString() + ', ' + (x['country_name'] ?? '-').toString()),
+        onTap: () { ip.text = x['ip']?.toString() ?? ''; lookup(); },
+      )),
     ],
-    const SizedBox(height: 22),
-    title('IP LOOKUP', 'Cari informasi dari alamat IPv4 atau IPv6 tertentu.'),
-    field('Alamat IP', ip, hint: 'Contoh: 8.8.8.8'),
-    SizedBox(width: double.infinity, child: FilledButton(onPressed: ipBusy ? null : () => lookup(), child: const Text('CARI DETAIL IP'))),
-    if (ipResult != null) card(Column(children: [
-      info('Negara', ipResult!['country_name']), info('Provinsi', ipResult!['region']),
-      info('Kota', ipResult!['city']), info('Kode pos', ipResult!['postal']),
-      info('Network', ipResult!['network']), info('Mata uang', ipResult!['currency']),
-    ])),
-    const SizedBox(height: 18),
-    const Text('RIWAYAT PENCARIAN', style: TextStyle(fontWeight: FontWeight.w900)),
-    if (history.isEmpty) const Text('Belum ada riwayat.', style: TextStyle(color: Colors.white54)),
-    ...history.map((x) => ListTile(
-      contentPadding: EdgeInsets.zero, leading: const Icon(Icons.language, color: cyan),
-      title: Text(x['ip']?.toString() ?? '-'), subtitle: Text((x['city'] ?? '-').toString() + ', ' + (x['country_name'] ?? '-').toString()),
-      onTap: () { ip.text = x['ip']?.toString() ?? ''; lookup(); },
-    )),
-    const Text('Lokasi IP merupakan perkiraan. IP Hunt bukan pemindai server proxy aktif.', style: TextStyle(color: Colors.white38, fontSize: 11)),
-  ]);
+  );
+
+  Widget _huntModeCard(IconData icon, String name, String subtitle, String value) {
+    final selected = selectedHuntMode == value;
+    return InkWell(
+      borderRadius: BorderRadius.circular(17),
+      onTap: () => setState(() => selectedHuntMode = value),
+      child: Container(
+        padding: const EdgeInsets.all(13),
+        decoration: BoxDecoration(
+          color: selected ? const Color(0xFF123047) : const Color(0xFF0D1B2D),
+          borderRadius: BorderRadius.circular(17),
+          border: Border.all(
+            color: selected ? cyan : const Color(0xFF1B2A45),
+            width: selected ? 1.5 : 1,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, color: cyan, size: 25),
+            const SizedBox(height: 10),
+            Text(name, maxLines: 2, overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13)),
+            const SizedBox(height: 4),
+            Text(subtitle, style: const TextStyle(color: Colors.white60, fontSize: 11)),
+            if (selected) const Align(
+              alignment: Alignment.bottomRight,
+              child: Icon(Icons.check_circle, color: cyan, size: 16),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   Widget serverPage() => ListView(padding: const EdgeInsets.all(18), children: [
     title('SERVER & LOKASI', 'Simpan endpoint server milikmu dan pilih profil yang akan digunakan.'),
