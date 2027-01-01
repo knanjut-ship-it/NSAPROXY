@@ -568,8 +568,9 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> lookup({bool own = false}) async {
-    final target = ip.text.trim();
-    if (!own && InternetAddress.tryParse(target) == null) {
+    var target = ip.text.trim();
+    final forceIpv4 = selectedHuntMode == 'Ubah IPv6';
+    if (!own && !forceIpv4 && InternetAddress.tryParse(target) == null) {
       setState(() { ipError = 'Masukkan alamat IPv4 atau IPv6 yang valid.'; ipResult = null; });
       return;
     }
@@ -636,8 +637,27 @@ class _HomePageState extends State<HomePage> {
     }
 
     try {
+      if (forceIpv4) {
+        final ipv4Response = await client
+            .getUrl(Uri.https('api4.ipify.org', '/', {'format': 'json'}))
+            .timeout(const Duration(seconds: 12));
+        ipv4Response.headers.set(HttpHeaders.acceptHeader, 'application/json');
+        final ipv4Reply = await ipv4Response.close().timeout(const Duration(seconds: 15));
+        final ipv4Body = await ipv4Reply.transform(utf8.decoder).join();
+        if (ipv4Reply.statusCode != HttpStatus.ok) {
+          throw HttpException('Layanan IPv4 HTTP ${ipv4Reply.statusCode}');
+        }
+        final ipv4Data = jsonDecode(ipv4Body);
+        final detectedIpv4 = ipv4Data is Map ? ipv4Data['ip']?.toString() : null;
+        final parsedIpv4 = detectedIpv4 == null ? null : InternetAddress.tryParse(detectedIpv4);
+        if (parsedIpv4 == null || parsedIpv4.type != InternetAddressType.IPv4) {
+          throw Exception('Layanan tidak mengembalikan IPv4 publik yang valid.');
+        }
+        target = detectedIpv4!;
+      }
+
       final encodedTarget = Uri.encodeComponent(target);
-      final endpoints = own
+      final endpoints = (own && !forceIpv4)
           ? <MapEntry<Uri, String>>[
               MapEntry(Uri.https('ipwho.is', '/'), 'ipwho.is'),
               MapEntry(Uri.https('ipapi.co', '/json/'), 'ipapi.co'),
@@ -870,6 +890,10 @@ class _HomePageState extends State<HomePage> {
             field('3. ISP (opsional)', manualIsp, hint: 'Contoh: Telkom Indonesia'),
             field('4. ASN (opsional)', manualAsn, hint: 'Contoh: AS7713'),
             field('5. Kode pos (opsional)', manualPostal, hint: 'Contoh: 10110'),
+          ] else if (selectedHuntMode == 'Ubah IPv6') ...[
+            const Text('MODE IPv4 PAKSA', style: TextStyle(color: cyan, fontWeight: FontWeight.bold, fontSize: 11)),
+            const SizedBox(height: 6),
+            const Text('Aplikasi menghubungi layanan IPv4-only untuk mendeteksi alamat IPv4 publik yang benar-benar terlihat dari koneksi saat ini. Tidak perlu memasukkan alamat IPv6.', style: TextStyle(color: Colors.white60, fontSize: 12)),
           ] else ...[
             field('Alamat IP target', ip, hint: 'Contoh: 8.8.8.8'),
           ],
@@ -898,7 +922,7 @@ class _HomePageState extends State<HomePage> {
                 }
               },
               icon: const Icon(Icons.radar),
-              label: Text(ipBusy ? 'MEMERIKSA...' : selectedHuntMode == 'Mode manual' ? 'CARI BERDASARKAN KRITERIA' : 'MULAI PENCARIAN'),
+              label: Text(ipBusy ? 'MEMERIKSA...' : selectedHuntMode == 'Mode manual' ? 'CARI BERDASARKAN KRITERIA' : selectedHuntMode == 'Ubah IPv6' ? 'PAKSA DETEKSI IPv4' : 'MULAI PENCARIAN'),
               style: FilledButton.styleFrom(
                 backgroundColor: purple,
                 minimumSize: const Size.fromHeight(50),
