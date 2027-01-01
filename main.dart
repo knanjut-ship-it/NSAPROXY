@@ -833,9 +833,14 @@ class _HomePageState extends State<HomePage> {
       SizedBox(
         width: double.infinity,
         child: FilledButton.icon(
-          onPressed: () => setState(() { pageForward = true; page = 3; }),
-          icon: const Icon(Icons.vpn_key),
-          label: const Text('LANJUT KE CONNECT'),
+          onPressed: busy ? null : () async {
+            if (config.text.trim().isEmpty && profiles.isNotEmpty) {
+              config.text = profiles.first['config'] ?? '';
+            }
+            await connectToggle();
+          },
+          icon: Icon(connected ? Icons.power_settings_new : Icons.vpn_key),
+          label: Text(busy ? 'MENGHUBUNGKAN...' : connected ? 'PUTUSKAN KONEKSI' : 'CONNECT SEKARANG'),
           style: FilledButton.styleFrom(
             backgroundColor: purple,
             minimumSize: const Size.fromHeight(50),
