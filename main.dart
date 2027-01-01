@@ -979,7 +979,7 @@ class _HomePageState extends State<HomePage> {
           const SizedBox(height: 8),
           Text('Mode dipilih: $selectedHuntMode', style: const TextStyle(color: cyan, fontSize: 11)),
           const Text(
-            'Tahap ini memeriksa detail IP target yang dimasukkan. Pencarian banyak IP dan pencocokan otomatis belum diaktifkan.',
+            'Pilih jumlah kandidat 1, 5, 10, atau 15. Hasil dicocokkan berdasarkan data jaringan yang tersedia; bukan jaminan host aktif.',
             style: TextStyle(color: Colors.white38, fontSize: 10, height: 1.4),
           ),
         ],
@@ -1015,7 +1015,7 @@ class _HomePageState extends State<HomePage> {
                   contentPadding: EdgeInsets.zero,
                   leading: CircleAvatar(radius: 13, child: Text('${entry.key + 1}', style: const TextStyle(fontSize: 11))),
                   title: SelectableText(item['ip']?.toString() ?? '-'),
-                  subtitle: Text('${item['city'] ?? '-'}, ${item['country_name'] ?? '-'} • ${item['org'] ?? 'ISP tidak diketahui}', style: const TextStyle(fontSize: 10)),
+                  subtitle: Text('${item["city"] ?? "-"}, ${item["country_name"] ?? "-"} • ${item["org"] ?? "ISP tidak diketahui"}', style: const TextStyle(fontSize: 10)),
                   trailing: IconButton(
                     tooltip: 'Pakai IP ini sebagai target',
                     icon: const Icon(Icons.north_west, color: cyan, size: 18),
