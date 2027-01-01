@@ -679,11 +679,11 @@ class _HomePageState extends State<HomePage> {
     if ([pk.text.trim(), addr.text.trim(), pub.text.trim(), endpoint.text.trim()].any((x) => x.isEmpty)) {
       say('Private Key, Address, Public Key, dan Endpoint wajib diisi.'); return;
     }
-    final generated = '[Interface]\\nPrivateKey = ' + pk.text.trim() +
-      '\\nAddress = ' + addr.text.trim() + '\\nDNS = ' + dns.text.trim() +
-      '\\n\\n[Peer]\\nPublicKey = ' + pub.text.trim() +
-      '\\nEndpoint = ' + endpoint.text.trim() + '\\nAllowedIPs = ' + allowed.text.trim() +
-      '\\nPersistentKeepalive = 25';
+    final generated = '[Interface]\nPrivateKey = ' + pk.text.trim() +
+      '\nAddress = ' + addr.text.trim() + '\nDNS = ' + dns.text.trim() +
+      '\n\n[Peer]\nPublicKey = ' + pub.text.trim() +
+      '\nEndpoint = ' + endpoint.text.trim() + '\nAllowedIPs = ' + allowed.text.trim() +
+      '\nPersistentKeepalive = 25';
     try { WireGuardConfig.parse(generated); }
     catch (e) { say('Data konfigurasi belum valid: $e'); return; }
     config.text = generated;
