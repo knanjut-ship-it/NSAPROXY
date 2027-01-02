@@ -424,12 +424,15 @@ class _HomePageState extends State<HomePage> {
   List<Map<String, dynamic>> plans = [];
   final List<Map<String, dynamic>> history = [];
   final List<Map<String, String>> profiles = [];
+  List<Map<String, dynamic>> manualLocations = [];
+  String? selectedManualCountry, selectedManualCity;
+  bool manualLocationsBusy = false;
   User get user => supabase.auth.currentUser!;
   bool get isAdmin => user.appMetadata['role'] == 'admin';
   bool get unlimitedServers => isAdmin || user.appMetadata['server_limit'] == 'unlimited';
 
   @override
-  void initState() { super.initState(); loadData(); refreshTunnel(); loadProfiles(); }
+  void initState() { super.initState(); loadData(); refreshTunnel(); loadProfiles(); loadManualLocations(); }
 
   @override
   void dispose() {
@@ -442,6 +445,114 @@ class _HomePageState extends State<HomePage> {
   void say(String s) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s), behavior: SnackBarBehavior.floating));
+  }
+
+  Future<void> loadManualLocations() async {
+    if (mounted) setState(() => manualLocationsBusy = true);
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    try {
+      final request = await client.getUrl(
+        Uri.parse('https://countriesnow.space/api/v0.1/countries'),
+      ).timeout(const Duration(seconds: 20));
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      final response = await request.close().timeout(const Duration(seconds: 25));
+      final body = await response.transform(utf8.decoder).join();
+      if (response.statusCode != HttpStatus.ok) {
+        throw HttpException('Daftar lokasi HTTP ${'${'}response.statusCode}');
+      }
+      final decoded = jsonDecode(body);
+      if (decoded is! Map || decoded['data'] is! List) {
+        throw const FormatException('Format daftar negara/kota tidak valid.');
+      }
+      final rows = (decoded['data'] as List).whereType<Map>().map((row) {
+        final cities = row['cities'] is List
+            ? (row['cities'] as List).map((x) => x.toString()).toSet().toList()..sort()
+            : <String>[];
+        return <String, dynamic>{
+          'country': row['country']?.toString() ?? '',
+          'cities': cities,
+        };
+      }).where((row) => (row['country'] as String).isNotEmpty).toList()
+        ..sort((a, b) => (a['country'] as String).compareTo(b['country'] as String));
+      if (mounted) setState(() => manualLocations = rows);
+    } catch (e) {
+      if (mounted) say('Daftar negara/kota gagal dimuat: $e');
+    } finally {
+      client.close(force: true);
+      if (mounted) setState(() => manualLocationsBusy = false);
+    }
+  }
+
+  Widget manualLocationFields() {
+    final countries = manualLocations.map((row) => row['country'] as String).toList();
+    final selectedRow = manualLocations.where(
+      (row) => row['country'] == selectedManualCountry,
+    ).toList();
+    final cities = selectedRow.isEmpty
+        ? <String>[]
+        : (selectedRow.first['cities'] as List).cast<String>();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        DropdownButtonFormField<String>(
+          value: selectedManualCountry,
+          isExpanded: true,
+          decoration: InputDecoration(
+            labelText: '1. Negara *',
+            prefixIcon: const Icon(Icons.public),
+            helperText: manualLocationsBusy
+                ? 'Memuat daftar negara...'
+                : 'Pilih negara tujuan pencarian',
+          ),
+          items: countries.map((country) => DropdownMenuItem<String>(
+            value: country,
+            child: Text(country, overflow: TextOverflow.ellipsis),
+          )).toList(),
+          onChanged: manualLocationsBusy ? null : (value) {
+            setState(() {
+              selectedManualCountry = value;
+              selectedManualCity = null;
+              manualCountry.text = value ?? '';
+              manualCity.clear();
+              ipError = null;
+            });
+          },
+        ),
+        const SizedBox(height: 12),
+        DropdownButtonFormField<String>(
+          value: selectedManualCity,
+          isExpanded: true,
+          decoration: InputDecoration(
+            labelText: '2. Kota *',
+            prefixIcon: const Icon(Icons.location_city),
+            helperText: selectedManualCountry == null
+                ? 'Pilih negara terlebih dahulu'
+                : '${'${'}cities.length} kota tersedia',
+          ),
+          items: cities.map((city) => DropdownMenuItem<String>(
+            value: city,
+            child: Text(city, overflow: TextOverflow.ellipsis),
+          )).toList(),
+          onChanged: selectedManualCountry == null ? null : (value) {
+            setState(() {
+              selectedManualCity = value;
+              manualCity.text = value ?? '';
+              ipError = null;
+            });
+          },
+        ),
+        if (manualLocations.isEmpty && !manualLocationsBusy)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: loadManualLocations,
+              icon: const Icon(Icons.refresh),
+              label: const Text('MUAT ULANG NEGARA & KOTA'),
+            ),
+          ),
+        const SizedBox(height: 12),
+      ],
+    );
   }
 
   Future<void> loadProfiles() async {
@@ -1084,8 +1195,7 @@ class _HomePageState extends State<HomePage> {
           if (selectedHuntMode == 'Mode manual') ...[
             const Text('KRITERIA IP YANG DICARI', style: TextStyle(color: cyan, fontWeight: FontWeight.bold, fontSize: 11)),
             const SizedBox(height: 8),
-            field('1. Negara *', manualCountry, hint: 'Contoh: Indonesia'),
-            field('2. Kota *', manualCity, hint: 'Contoh: Jakarta'),
+            manualLocationFields(),
             field('3. ISP (opsional)', manualIsp, hint: 'Contoh: Telkom Indonesia'),
             field('4. ASN (opsional)', manualAsn, hint: 'Contoh: AS7713'),
             field('5. Kode pos (opsional)', manualPostal, hint: 'Contoh: 10110'),
