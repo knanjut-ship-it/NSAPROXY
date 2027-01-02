@@ -48,7 +48,7 @@ class NsaProxyApp extends StatelessWidget {
         ),
         useMaterial3: true,
         navigationBarTheme: NavigationBarThemeData(
-          backgroundColor: const Color(0xFF0A1222),
+          backgroundColor: const Color(0xFF0B1222),
           indicatorColor: purple,
           height: 68,
           labelTextStyle: WidgetStateProperty.resolveWith((states) => TextStyle(
@@ -59,6 +59,13 @@ class NsaProxyApp extends StatelessWidget {
           iconTheme: WidgetStateProperty.resolveWith((states) => IconThemeData(
             color: states.contains(WidgetState.selected) ? Colors.white : Colors.white54,
           )),
+        ),
+        filledButtonTheme: FilledButtonThemeData(
+          style: FilledButton.styleFrom(
+            backgroundColor: blue,
+            foregroundColor: const Color(0xFFFFFFFF),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          ),
         ),
         inputDecorationTheme: InputDecorationTheme(
           filled: true,
@@ -894,6 +901,36 @@ class _HomePageState extends State<HomePage> {
     say('Konfigurasi valid dan tersimpan.');
   }
 
+  String get remaining {
+    if (!active) return 'Tidak aktif';
+    final d = DateTime.parse(subscription!['expires_at'].toString()).difference(DateTime.now());
+    if (d.inDays > 0) return '${d.inDays} hari ${d.inHours % 24} jam';
+    return '${d.inHours} jam ${d.inMinutes % 60} menit';
+  }
+
+  Future<void> reconnect() async {
+    await connectToggle();
+    if (!connected) await connectToggle();
+  }
+
+  Future<void> changePassword() async {
+    final c = TextEditingController();
+    final value = await showDialog<String>(context: context, builder: (context) => AlertDialog(
+      title: const Text('Ubah kata sandi'),
+      content: TextField(controller: c, obscureText: true, decoration: const InputDecoration(labelText: 'Kata sandi baru')),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('BATAL')),
+        FilledButton(onPressed: () => Navigator.pop(context, c.text), child: const Text('SIMPAN')),
+      ],
+    ));
+    if (value == null) return;
+    if (value.length < 6) { say('Password minimal 6 karakter.'); return; }
+    try {
+      await supabase.auth.updateUser(UserAttributes(password: value));
+      say('Kata sandi diperbarui.');
+    } catch (e) { say('Gagal mengubah kata sandi: $e'); }
+  }
+
   Widget card(Widget child) => Container(
     padding: const EdgeInsets.all(16),
     decoration: BoxDecoration(color: panel, borderRadius: BorderRadius.circular(17), border: Border.all(color: const Color(0xFF1B2A45))),
@@ -947,32 +984,45 @@ class _HomePageState extends State<HomePage> {
         ])),
         const Icon(Icons.shield_outlined, color: cyan, size: 34),
       ]),
-      const SizedBox(height: 20),
-      Container(
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(colors: [Color(0xFF4936B8), Color(0xFF241C65), Color(0xFF101A38)], begin: Alignment.topLeft, end: Alignment.bottomRight),
-          borderRadius: BorderRadius.circular(22), border: Border.all(color: const Color(0xFF6657D8).withValues(alpha: .65)),
-          boxShadow: [BoxShadow(color: purple.withValues(alpha: .18), blurRadius: 22, offset: const Offset(0, 8))],
+      const SizedBox(height: 28),
+      Center(
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: busy ? null : connectToggle,
+          child: Container(
+            width: 176,
+            height: 176,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: panel,
+              border: Border.all(color: connected ? Colors.greenAccent : blue, width: 3),
+              boxShadow: [BoxShadow(color: (connected ? Colors.greenAccent : blue).withValues(alpha: .25), blurRadius: 36, spreadRadius: 4)],
+            ),
+            child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+              if (busy) const CircularProgressIndicator()
+              else Icon(Icons.power_settings_new, size: 64, color: connected ? Colors.greenAccent : blue),
+              const SizedBox(height: 10),
+              Text(busy ? 'MEMPROSES' : connected ? 'PUTUSKAN' : 'HUBUNGKAN', style: const TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1.5)),
+            ]),
+          ),
         ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            const Expanded(child: Text('STATUS KONEKSI', style: TextStyle(color: Colors.white70, fontSize: 11, letterSpacing: 1))),
-            Icon(Icons.circle, size: 9, color: connected ? Colors.greenAccent : Colors.orangeAccent),
-            const SizedBox(width: 6),
-            Text(connected ? 'ONLINE' : 'OFFLINE', style: TextStyle(color: connected ? Colors.greenAccent : Colors.orangeAccent, fontWeight: FontWeight.bold)),
-          ]),
-          const SizedBox(height: 18),
-          Text(connected ? 'Terlindungi' : 'Siap terhubung?', style: const TextStyle(fontSize: 25, fontWeight: FontWeight.w900)),
-          const SizedBox(height: 5),
-          Text(connected ? 'Tunnel WireGuard sedang berjalan.' : 'Pilih profil WireGuard untuk memulai.', style: const TextStyle(color: Colors.white70)),
-          const SizedBox(height: 16),
-          SizedBox(width: double.infinity, child: FilledButton.icon(
-            onPressed: busy ? null : connectToggle, icon: Icon(connected ? Icons.power_settings_new : Icons.bolt), label: Text(busy ? 'MENGHUBUNGKAN...' : connected ? 'PUTUSKAN KONEKSI' : 'HUBUNGKAN SEKARANG'),
-            style: FilledButton.styleFrom(backgroundColor: purple, minimumSize: const Size.fromHeight(48), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-          )),
-        ]),
       ),
+      const SizedBox(height: 18),
+      Text(connected ? 'TERHUBUNG' : 'TIDAK TERHUBUNG', textAlign: TextAlign.center, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: connected ? Colors.greenAccent : const Color(0x99FFFFFF))),
+      const SizedBox(height: 4),
+      Text(connected ? 'Tunnel WireGuard sedang berjalan.' : 'Ketuk tombol untuk memulai.', textAlign: TextAlign.center, style: const TextStyle(color: Color(0x99FFFFFF), fontSize: 12)),
+      const SizedBox(height: 14),
+      const SizedBox(height: 14),
+      card(Column(children: [
+        info('IP aktif', ipBusy ? 'Memeriksa...' : ipResult?['ip']),
+        info('Lokasi', ipResult?['city']),
+        info('Masa aktif', remaining),
+        Row(children: [
+          Expanded(child: OutlinedButton.icon(onPressed: ipBusy ? null : () => lookup(own: true), icon: const Icon(Icons.refresh), label: const Text('CEK IP'))),
+          const SizedBox(width: 10),
+          Expanded(child: OutlinedButton.icon(onPressed: busy || !connected ? null : reconnect, icon: const Icon(Icons.restart_alt), label: const Text('SAMBUNG ULANG'))),
+        ]),
+      ])),
       const SizedBox(height: 14),
       card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const Text('AKUN & LANGGANAN', style: TextStyle(color: cyan, fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 1)),
@@ -1098,7 +1148,7 @@ class _HomePageState extends State<HomePage> {
             const Text('HASIL PEMERIKSAAN', style: TextStyle(color: cyan, fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
             SelectableText(ipResult!['ip']?.toString() ?? '-', style: const TextStyle(fontSize: 25, fontWeight: FontWeight.w900)),
-            const Divider(color: Color(0xFF263B58), height: 22),
+            const Divider(color: Color(0xFF243650), height: 22),
             info('Mode', selectedHuntMode),
             info('Lokasi', (ipResult!['city'] ?? '-').toString() + ', ' + (ipResult!['country_name'] ?? '-').toString()),
             info('Provider / ISP', ipResult!['org']),
@@ -1106,7 +1156,7 @@ class _HomePageState extends State<HomePage> {
             info('Network', ipResult!['network']),
             info('Jenis IP', (ipResult!['ip']?.toString().contains(':') ?? false) ? 'IPv6' : 'IPv4'),
             if (huntResults.isNotEmpty) ...[
-              const Divider(color: Color(0xFF263B58), height: 22),
+              const Divider(color: Color(0xFF243650), height: 22),
               Text('KANDIDAT IP (${huntResults.length})', style: const TextStyle(color: cyan, fontWeight: FontWeight.bold)),
               const SizedBox(height: 6),
               const Text('Alamat berasal dari jaringan yang diumumkan di routing internet; bukan jaminan host aktif atau tersedia untuk koneksi VPN.', style: TextStyle(color: Colors.white54, fontSize: 10)),
@@ -1262,7 +1312,7 @@ class _HomePageState extends State<HomePage> {
       Text(connected ? 'Tunnel WireGuard sedang aktif.' : 'Siap menggunakan profil tersimpan.', style: const TextStyle(color: Colors.white60, fontSize: 12)),
     ])),
     const SizedBox(height: 14),
-    SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: busy ? null : connectToggle, icon: Icon(connected ? Icons.power_settings_new : Icons.vpn_key), label: Text(busy ? 'MEMPROSES...' : connected ? 'PUTUSKAN KONEKSI' : 'HUBUNGKAN VPN'), style: FilledButton.styleFrom(backgroundColor: connected ? Colors.red.shade700 : blue, minimumSize: const Size.fromHeight(52)))),
+    SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: busy ? null : connectToggle, icon: Icon(connected ? Icons.power_settings_new : Icons.vpn_key), label: Text(busy ? 'MEMPROSES...' : connected ? 'PUTUSKAN KONEKSI' : 'HUBUNGKAN VPN'), style: FilledButton.styleFrom(backgroundColor: connected ? Colors.red.shade700 : blue, foregroundColor: connected ? Colors.white : const Color(0xFFFFFFFF), minimumSize: const Size.fromHeight(52)))),
     const SizedBox(height: 10),
     const Text('Profil WireGuard tetap tersimpan di aplikasi. Pengaturan lanjutan disembunyikan dari menu utama.', style: TextStyle(color: Colors.white38, fontSize: 11)),
   ]);
@@ -1273,7 +1323,7 @@ class _HomePageState extends State<HomePage> {
       const Text('INTERFACE / PERANGKAT', style: TextStyle(color: cyan, fontWeight: FontWeight.bold, fontSize: 11)),
       const SizedBox(height: 13),
       field('Private Key', pk), field('Address', addr, hint: '10.0.0.2/32'), field('DNS', dns, hint: '1.1.1.1'),
-      const Divider(height: 25, color: Color(0xFF263B58)),
+      const Divider(height: 25, color: Color(0xFF243650)),
       const Text('PEER / SERVER', style: TextStyle(color: cyan, fontWeight: FontWeight.bold, fontSize: 11)),
       const SizedBox(height: 13),
       field('Public Key server', pub), field('Endpoint (host:port)', endpoint, hint: 'vpn.example.com:51820'),
@@ -1311,6 +1361,7 @@ class _HomePageState extends State<HomePage> {
       Text('Rp ' + (p['price'] ?? '-').toString(), style: const TextStyle(fontWeight: FontWeight.w900)),
     ])))),
     ListTile(leading: const Icon(Icons.refresh, color: cyan), title: const Text('Perbarui data akun'), onTap: loadData),
+    ListTile(leading: const Icon(Icons.lock_reset, color: cyan), title: const Text('Ubah kata sandi'), onTap: changePassword),
     ListTile(leading: const Icon(Icons.logout, color: Colors.redAccent), title: const Text('Keluar dari akun'), onTap: () => supabase.auth.signOut()),
   ]);
 
