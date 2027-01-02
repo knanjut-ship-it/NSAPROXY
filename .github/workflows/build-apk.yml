@@ -86,23 +86,38 @@ jobs:
         working-directory: app
         run: dart run flutter_launcher_icons:main
 
-      - name: Force Android plugins to compile with SDK 36
+      - name: Force every Android plugin to compile with SDK 36
         working-directory: app
         run: |
           python3 - <<'PY'
           from pathlib import Path
+          import re
 
           root = Path.home() / ".pub-cache" / "hosted" / "pub.dev"
+          files = list(root.glob("*/android/build.gradle")) + list(root.glob("*/android/build.gradle.kts"))
           changed = []
-          for p in root.glob("*/android/build.gradle*"):
+          inspected = []
+
+          for p in files:
               s = p.read_text()
               updated = s.replace("flutter.compileSdkVersion", "36")
+              updated = re.sub(r"(\\bcompileSdkVersion\\s+)\\d+", r"\\g<1>36", updated)
+              updated = re.sub(r"(\\bcompileSdk\\s*=\\s*)\\d+", r"\\g<1>36", updated)
               if updated != s:
                   p.write_text(updated)
                   changed.append(str(p))
-          print("Patched plugin Gradle files:", changed)
-          if not changed:
-              raise SystemExit("No Flutter plugin compileSdk settings were patched")
+              if "file_picker" in str(p) or "flutter_plugin_android_lifecycle" in str(p):
+                  inspected.append({"file": str(p), "has_compile_sdk_34": bool(re.search(r"compileSdk(?:Version)?\\s*(?:=\\s*)?34\\b", updated))})
+
+          print("Patched plugin Gradle files:")
+          for name in changed:
+              print(" -", name)
+          print("Key plugin checks:", inspected)
+
+          if not any("file_picker" in name for name in changed):
+              raise SystemExit("file_picker Gradle file was not patched; refusing to continue")
+          if any(item["has_compile_sdk_34"] for item in inspected):
+              raise SystemExit("A key plugin still declares compileSdk 34")
           PY
 
       - name: Add Android internet permission
