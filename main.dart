@@ -510,11 +510,23 @@ class _HomePageState extends State<HomePage> {
       WireGuardConfig.parse(value);
       config.text = value;
       final existing = profiles.indexWhere((p) => (p['config'] ?? '').trim() == value);
-      if (existing >= 0) {
-        profiles.removeAt(existing);
-      }
+      if (existing >= 0) profiles.removeAt(existing);
+      final profileName = file.name.toLowerCase().endsWith('.conf')
+          ? file.name.substring(0, file.name.length - 5)
+          : file.name;
       profiles.insert(0, {
-        'name': file.name.toLowerCase().endsWith('.conf') ? file.name.substring(0, file.name.length - 5) : file.name,
+        'name': profileName,
+        'endpoint': file.name,
+        'config': value,
+      });
+      await saveProfiles();
+      if (mounted) setState(() {});
+      say('Profil WireGuard berhasil diimpor dan disimpan di perangkat. Tidak perlu impor ulang.');
+    } catch (e) {
+      say('Gagal mengimpor profil WireGuard: $e');
+    }
+  }
+
   Future<void> copyActiveConfig() async {
     if (config.text.trim().isEmpty) { say('Belum ada konfigurasi untuk disalin.'); return; }
     await Clipboard.setData(ClipboardData(text: config.text.trim()));
