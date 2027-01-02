@@ -172,12 +172,12 @@ jobs:
               exit 1
             fi
           done
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.p12
           cat > android/key.properties <<EOF
           storePassword=$ANDROID_KEYSTORE_PASSWORD
           keyPassword=$ANDROID_KEY_PASSWORD
           keyAlias=$ANDROID_KEY_ALIAS
-          storeFile=upload-keystore.jks
+          storeFile=upload-keystore.p12
           EOF
           python3 - <<'PY'
           from pathlib import Path
@@ -215,7 +215,7 @@ jobs:
           s = s.replace(old, 'signingConfig = signingConfigs.getByName("release")', 1)
           p.write_text(s)
           PY
-          test -s android/app/upload-keystore.jks
+          test -s android/app/upload-keystore.p12
           rm -f android/key.properties
 
       - name: Build APK
