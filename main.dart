@@ -497,9 +497,10 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> importConfigFile() async {
     try {
+      // Android's document picker can reject custom extension filters.
+      // Use the platform's general picker, then validate the WireGuard text below.
       final result = await FilePicker.platform.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['conf'],
+        type: FileType.any,
         withData: true,
       );
       if (result == null || result.files.isEmpty) return;
