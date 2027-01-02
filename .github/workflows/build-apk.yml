@@ -216,7 +216,7 @@ jobs:
           p.write_text(s)
           PY
           test -s android/app/upload-keystore.p12
-          rm -f android/key.properties
+          # Keep key.properties available until Gradle evaluates the release signing config.
 
       - name: Build APK
         working-directory: app
