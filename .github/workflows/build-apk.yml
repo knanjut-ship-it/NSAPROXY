@@ -86,6 +86,25 @@ jobs:
         working-directory: app
         run: dart run flutter_launcher_icons:main
 
+      - name: Force Android plugins to compile with SDK 36
+        working-directory: app
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          root = Path.home() / ".pub-cache" / "hosted" / "pub.dev"
+          changed = []
+          for p in root.glob("*/android/build.gradle*"):
+              s = p.read_text()
+              updated = s.replace("flutter.compileSdkVersion", "36")
+              if updated != s:
+                  p.write_text(updated)
+                  changed.append(str(p))
+          print("Patched plugin Gradle files:", changed)
+          if not changed:
+              raise SystemExit("No Flutter plugin compileSdk settings were patched")
+          PY
+
       - name: Add Android internet permission
         working-directory: app
         run: |
