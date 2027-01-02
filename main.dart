@@ -458,7 +458,7 @@ class _HomePageState extends State<HomePage> {
       final response = await request.close().timeout(const Duration(seconds: 25));
       final body = await response.transform(utf8.decoder).join();
       if (response.statusCode != HttpStatus.ok) {
-        throw HttpException('Daftar lokasi HTTP ${'${'}response.statusCode}');
+        throw HttpException('Daftar lokasi HTTP ${response.statusCode}');
       }
       final decoded = jsonDecode(body);
       if (decoded is! Map || decoded['data'] is! List) {
@@ -466,7 +466,7 @@ class _HomePageState extends State<HomePage> {
       }
       final rows = (decoded['data'] as List).whereType<Map>().map((row) {
         final cities = row['cities'] is List
-            ? (row['cities'] as List).map((x) => x.toString()).toSet().toList()..sort()
+            ? ((row['cities'] as List).map((x) => x.toString()).toSet().toList()..sort())
             : <String>[];
         return <String, dynamic>{
           'country': row['country']?.toString() ?? '',
@@ -527,7 +527,7 @@ class _HomePageState extends State<HomePage> {
             prefixIcon: const Icon(Icons.location_city),
             helperText: selectedManualCountry == null
                 ? 'Pilih negara terlebih dahulu'
-                : '${'${'}cities.length} kota tersedia',
+                : '${cities.length} kota tersedia',
           ),
           items: cities.map((city) => DropdownMenuItem<String>(
             value: city,
