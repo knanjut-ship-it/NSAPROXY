@@ -588,8 +588,14 @@ class _HomePageState extends State<HomePage> {
     if (busy) return;
 
     var raw = config.text.trim();
-    if (raw.isEmpty && profiles.isNotEmpty) {
-      raw = (profiles.first['config'] ?? '').trim();
+    if (raw.isEmpty) {
+      // The IP-hunt connect action can run before the in-memory profile list
+      // is restored. Reload the persisted profile before reporting it missing.
+      await loadProfiles();
+      if (profiles.isNotEmpty) {
+        raw = (profiles.first['config'] ?? '').trim();
+        if (raw.isNotEmpty) config.text = raw;
+      }
     }
     if (raw.isEmpty) {
       say('Belum ada profil WireGuard. Siapkan profil valid satu kali terlebih dahulu.');
