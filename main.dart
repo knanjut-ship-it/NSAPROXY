@@ -514,7 +514,7 @@ class _HomePageState extends State<HomePage> {
         profiles.removeAt(existing);
       }
       profiles.insert(0, {
-        'name': file.name.replaceAll(RegExp(r'\\.conf
+        'name': file.name.toLowerCase().endsWith('.conf') ? file.name.substring(0, file.name.length - 5) : file.name,
   Future<void> copyActiveConfig() async {
     if (config.text.trim().isEmpty) { say('Belum ada konfigurasi untuk disalin.'); return; }
     await Clipboard.setData(ClipboardData(text: config.text.trim()));
