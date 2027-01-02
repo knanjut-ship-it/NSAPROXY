@@ -101,8 +101,8 @@ jobs:
           for p in files:
               s = p.read_text()
               updated = s.replace("flutter.compileSdkVersion", "36")
-              updated = re.sub(r"(\bcompileSdkVersion\s+)\\d+", r"\\g<1>36", updated)
-              updated = re.sub(r"(\bcompileSdk\s*=\s*)\\d+", r"\\g<1>36", updated)
+              updated = re.sub(r"(\bcompileSdkVersion\s+)[0-9]+", lambda m: m.group(1) + "36", updated)
+              updated = re.sub(r"(\bcompileSdk\s*=\s*)[0-9]+", lambda m: m.group(1) + "36", updated)
               if updated != s:
                   p.write_text(updated)
                   changed.append(str(p))
